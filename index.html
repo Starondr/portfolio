@@ -26,7 +26,9 @@
   .bg.blur, .still.blur { filter: blur(26px); transform: scale(1.08); }
   .bg.blur.on { opacity: 0.9; }
   /* while a link is being approached its preview is faded by script, so opacity has no transition */
-  .layer.peek, .still.peek { transition: filter var(--t) ease, transform var(--t) ease; }
+  /* the script sets a new target only every few percent; the browser glides between them every frame
+     (on the compositor, so the fade stays smooth even when the page is busy) */
+  .layer.peek, .still.peek { transition: opacity .3s linear, filter var(--t) ease, transform var(--t) ease; }
   .still, .bg { background: #000 center / cover no-repeat; }
   .fg.out { filter: blur(14px); }
   .fg.on { pointer-events: auto; }
@@ -849,8 +851,8 @@ const APPROACH = {
   near: 36,       // px: this close a link reacts even to a still cursor
   arrowShift: 12, // design units the arrow moves at full strength
   preview: 0.9,   // opacity of the preview at full strength
-  fadeIn: 0.15,   // s: how softly the preview follows (higher = softer, slower)
-  fadeOut: 0.25,
+  fadeIn: 0.1,    // s: how softly the preview follows (higher = softer, slower)
+  fadeOut: 0.2,
   clickPull: 7,   // design units the arrow is pulled towards the text when the link is clicked, before it springs back
 };
 /* ================================================================ */
@@ -929,16 +931,20 @@ const APPROACH = {
   }, { passive: true });
   document.addEventListener("mouseleave", () => { ptr.x = ptr.y = -1e4; });
   const clamp = (v) => Math.max(0, Math.min(1, v));
-  function setArrow(l, units) { if (l.arrow) l.arrow.setAttribute("transform", units ? `translate(${units.toFixed(2)} 0)` : ""); }
+  function setArrow(l, units) {   // (redrawing the page text is costly: only when the arrow has visibly moved)
+    if (!l.arrow || (units && Math.abs(units - (l._ax || 0)) < 0.15)) return;
+    if (!units && !l._ax) return;
+    l._ax = units; l.arrow.setAttribute("transform", units ? `translate(${units.toFixed(2)} 0)` : "");
+  }
   function setPreview(l, v) {
     const el = previewOf(l.to);
     if (v > 0.004) {
       if (!el.classList.contains("peek")) { instantly(el, () => { el.classList.add("peek"); if (!el.classList.contains("on")) el.classList.add("blur"); }); raise(el); }
-      el.style.opacity = v.toFixed(3);
-    } else if (el.classList.contains("peek")) { el.classList.remove("peek"); el.style.opacity = ""; }
+      if (Math.abs(v - (el._op || 0)) > 0.02 || (v > 0.98 * APPROACH.preview && el._op !== v)) { el._op = v; el.style.opacity = v.toFixed(3); }
+    } else if (el.classList.contains("peek")) { el.classList.remove("peek"); el.style.opacity = ""; el._op = 0; }
   }
   // hand a preview over to the class-driven transitions (it animates on from where it is)
-  function commitPreview(el) { el.classList.remove("peek"); el.style.opacity = ""; }
+  function commitPreview(el) { el.classList.remove("peek"); el.style.opacity = ""; el._op = 0; }
   function releaseLinks(screen, keep) {
     for (const l of LINKS[screen] || []) {
       if (l.to !== keep) { commitPreview(previewOf(l.to)); setArrow(l, 0); }
@@ -967,7 +973,7 @@ const APPROACH = {
         const near = clamp(1 - d / APPROACH.near) ** 2;
         const going = l.heading ** 1.5 * (0.35 + 0.65 * prox) * prox ** 0.5;
         // while the cursor rests close to where it was heading, keep what was shown (no flicker when it pauses)
-        const hold = speed < 80 ? l.intent * clamp(prox * 1.6) : 0;
+        const hold = l.intent * clamp(prox * 1.6);   // (also while it keeps coming closer)
         target = clamp(Math.max(near, going, hold));
       }
       // eased twice (cursor -> intent -> shown), time-based, so the fade is smooth at any frame rate
