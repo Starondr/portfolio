@@ -901,7 +901,7 @@ const APPROACH = {
       const m = /^M\s*([\d.]+)[ ,]([\d.]+)/.exec(p.getAttribute("d") || "");
       return m && Math.abs(+m[1] - ax) < 1 && Math.abs(+m[2] - (l.y + 11.15)) < 2;
     });
-    LINKS[screen].push({ to: l.to, hot: r, arrow, intent: 0, clicked: false });
+    LINKS[screen].push({ to: l.to, hot: r, arrow, intent: 0, shown: 0, heading: 0, clicked: false });
   }
 
   HOME_LINKS.forEach((l) => addHot("home", l));
@@ -965,7 +965,9 @@ const APPROACH = {
       // heading: is the cursor moving straight at this link? Built up over APPROACH.settle, so a pass-by doesn't count
       const aim = speed > 80 && d > 0 ? clamp(((ptr.vx * dx + ptr.vy * dy) / (speed * d) - APPROACH.cone) / (1 - APPROACH.cone)) : 0;
       const kh = 1 - Math.exp(-dt / APPROACH.settle);
-      l.heading = (l.heading || 0) + (aim - (l.heading || 0)) * (aim > (l.heading || 0) ? kh : kh * 2.5);
+      // (the step is capped at 1: after a slow frame it could overshoot below 0, and 0-minus to a power is NaN,
+      // which then stuck to the link for good: the 'dead' links)
+      l.heading = clamp(l.heading + (aim - l.heading) * Math.min(1, aim > l.heading ? kh : kh * 2.5));
       let target;
       if (d === 0) target = 1;
       else {
@@ -981,7 +983,8 @@ const APPROACH = {
       l.intent += (target - l.intent) * ki;
       const ks = 1 - Math.exp(-dt / (l.intent > (l.shown || 0) ? APPROACH.fadeIn : APPROACH.fadeOut));
       l.shown = (l.shown || 0) + (l.intent - (l.shown || 0)) * ks;
-      if (l.shown < 0.002 && l.intent < 0.002) l.shown = l.intent = 0;
+      if (!(l.shown >= 0.002 || l.intent >= 0.002)) l.shown = l.intent = 0;   // (also clears a NaN, should one ever appear)
+      if (!isFinite(l.heading)) l.heading = 0; if (!isFinite(l.intent)) l.intent = 0; if (!isFinite(l.shown)) l.shown = 0;
       if (!l.springing) setArrow(l, l.shown * APPROACH.arrowShift);
       setPreview(l, l.shown * APPROACH.preview);
     }
