@@ -173,7 +173,8 @@
 const HOME_LINKS = [
   { to: "mesto", x: 2447, y: 7769, lines: 2 },
   { to: "nostalgie", x: 2447, y: 8111, lines: 1 },
-  { to: "internet", x: 2447, y: 8453, lines: 1 },
+  { to: "internet", x: 2447, y: 8394, lines: 1 },
+  { to: "ostatni", x: 2447, y: 8736, lines: 1 },   // only in the herní média version (see VERSIONS)
 ];
 const THEMES = {
   mesto: { name: "město spí a já bdím",
@@ -185,7 +186,7 @@ const THEMES = {
   internet: { name: "internet",
     music: { type: "noise", title: "nighttime noise", note: "(zatím zástupný šum)" },
     links: [{ to: "nighttime", y: 11993, lines: 2 }, { to: "ricepaper", y: 12335, lines: 1 }, { to: "onboard", y: 12677, lines: 2 }] },
-  /* not linked from the home screen in the design yet: reachable at #/ostatni */
+  /* linked from home only in the herní média version */
   ostatni: { name: "ostatní", music: null,
     links: [{ to: "stul", y: 14713, lines: 2 }, { to: "vsesmir", y: 15055, lines: 1 }, { to: "keramika", y: 15338, lines: 2 }, { to: "zmenarna", y: 15680, lines: 1 }] },
 };
@@ -210,6 +211,11 @@ const PROJECTS = {
   keramika:      { name: "keramická tvorba" },
   zmenarna:      { name: "změnárna" },
 };
+/* Two versions of the portfolio from one file, picked by the address:
+     78276637.xyz/?video  – video atelier: no "ostatní" (its link on home is hidden, its pages can't be opened)
+     78276637.xyz/?hry    – herní média atelier: everything (also what the plain address shows)          */
+const VERSIONS = { video: { hide: ["ostatni"] }, hry: { hide: [] } };
+const VERSION = /(^|[?&])video(\b|=|&|$)/.test(location.search) ? "video" : "hry";
 const MUSIC_VOLUME = 0.6;
 /* How a theme page turns into a work page:
    "blurred" – the blurred preview stays blurred, the text fades out, everything fades to the page colour (new)
@@ -262,7 +268,21 @@ const APPROACH = {
 
   // ---------- link hot spots on the home and theme screens ----------
   const LINKS = {}; SCREENS.forEach((s) => (LINKS[s] = []));
+  // a link left out of this version: its arrow and title are hidden (everything drawn in its row, right of the arrow)
+  function hideLinkText(screen, l) {
+    const ax = l.x || 3953, top = l.y - 10, bottom = l.y + 40 + 32 * ((l.lines || 1) - 1);
+    $("text-" + screen).querySelectorAll("path").forEach((p) => {
+      const b = p.getBBox();
+      if (b.x >= ax - 2 && b.y >= top && b.y + b.height <= bottom) p.setAttribute("display", "none");
+    });
+  }
+  // pages left out of this version: the hidden themes and the works only they lead to
+  const HIDDEN = new Set(VERSIONS[VERSION].hide);
+  VERSIONS[VERSION].hide.forEach((t) => (THEMES[t] ? THEMES[t].links : []).forEach((l) => {
+    if (!Object.keys(THEMES).some((o) => !HIDDEN.has(o) && THEMES[o].links.some((k) => k.to === l.to))) HIDDEN.add(l.to);
+  }));
   function addHot(screen, l) {
+    if (HIDDEN.has(l.to)) return hideLinkText(screen, l);
     const g = $("fg-" + screen).querySelector(".hots");
     const r = document.createElementNS(SVGNS, "rect");
     const x = (l.x || 3953) - 12, y = l.y - 14, h = 52 + 32 * ((l.lines || 1) - 1);
@@ -385,7 +405,7 @@ const APPROACH = {
 
   // ---------- navigation ----------
   async function go(target, push = true) {
-    if (state.busy || target === state.page) return;
+    if (state.busy || target === state.page || HIDDEN.has(target)) return;
     state.busy = true;
     const from = state.page;
     if (push) history.pushState(null, "", "#/" + target);
@@ -529,7 +549,7 @@ const APPROACH = {
   document.addEventListener("click", () => { if (state.page === "start" && !state.busy) go("home"); });
   function fromHash() {
     const h = location.hash.replace(/^#\/?/, "");
-    return isScreen(h) || PROJECTS[h] ? h : "start";
+    return (isScreen(h) || PROJECTS[h]) && !HIDDEN.has(h) ? h : "start";
   }
 
   // ---------- one audio element per file, shared by theme music and the players ----------
@@ -803,7 +823,7 @@ const APPROACH = {
       }
     }
   });
-  if (!location.hash) history.replaceState(null, "", "#/" + first);
+  if (location.hash !== "#/" + first) history.replaceState(null, "", "#/" + first);   // (also when a page left out of this version was asked for)
   if (isScreen(first)) {   // opening screen: background fades in blurred and focuses, then the text
     requestAnimationFrame(() => {
       bringIn($("bg-" + first));
