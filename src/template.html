@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ondřej Starý – prototyp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --t: 1.1s; --font: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  html, body { margin: 0; padding: 0; background: #000; height: 100%; overflow: hidden; font-family: var(--font); }
+  svg.defs { position: absolute; width: 0; height: 0; }
+
+  /* ---- full-screen layers: backgrounds, project stills, page text ---- */
+  #bgs, #stills, #fgs { position: fixed; inset: 0; }
+  #bgs { z-index: 1; } #stills { z-index: 2; } #fgs { z-index: 3; }
+  .layer, .still {
+    position: fixed; inset: 0; opacity: 0; pointer-events: none;
+    transition: opacity var(--t) ease, filter var(--t) ease, transform var(--t) ease;
+    will-change: opacity, filter;
+  }
+  .layer svg { width: 100%; height: 100%; display: block; }
+  .fg svg { position: absolute; inset: 0; }
+  .layer.on, .still.on { opacity: 1; }
+  .bg.blur, .still.blur { filter: blur(26px); transform: scale(1.08); }
+  .bg.blur.on { opacity: 0.9; }
+  /* while a link is being approached its preview is faded by script, so opacity has no transition */
+  .layer.peek, .still.peek { transition: filter var(--t) ease, transform var(--t) ease; }
+  .still, .bg { background: #000 center / cover no-repeat; }
+  .fg.out { filter: blur(14px); }
+  .fg.on { pointer-events: auto; }
+  .fg .hot { cursor: pointer; pointer-events: none; }
+  .fg.on .hot { pointer-events: all; }
+  .instant, .instant * { transition: none !important; }
+
+  /* ---- colour the project pages appear out of ---- */
+  #veil { position: fixed; inset: 0; z-index: 4; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.7s ease; }
+  #veil.on { opacity: 1; }
+
+  /* ---- project pages ---- */
+  .proj {
+    position: fixed; inset: 0; z-index: 5; overflow-y: auto; overflow-x: hidden;
+    opacity: 0; visibility: hidden; transition: opacity 0.6s ease, visibility 0s linear 0.6s;
+  }
+  .proj.on { opacity: 1; visibility: visible; transition: opacity 0.6s ease, visibility 0s; }
+  .proj[data-color="black"] { background: #000; color: #fff; }
+  .proj[data-color="white"] { background: #fff; color: #000; }
+  .proj .frame { position: relative; width: 100%; container-type: inline-size; --u: calc(100cqw / 1466); }
+  .proj .frame > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .proj .over { position: absolute; inset: 0; pointer-events: none; }
+  .proj .over > * { position: absolute; pointer-events: auto; }
+
+  /* placeholder pages for works that are not made yet */
+  .ph { min-height: 100%; box-sizing: border-box; padding: 9vh 6vw; container-type: inline-size; --u: calc(100cqw / 1466); }
+  .ph h1 { font-weight: 400; font-size: max(24px, calc(32 * var(--u))); line-height: 1.4; margin: 0; }
+  .ph p { font-size: max(13px, calc(13 * var(--u))); line-height: 1.3; margin: 0; max-width: 34em; }
+  .ph .meta { opacity: 0.55; margin-bottom: 2em; }
+  .ph .box { margin-top: 3em; aspect-ratio: 963 / 333; max-width: 66%; border: 1px dashed currentColor; opacity: 0.45;
+             display: grid; place-items: center; font-size: 13px; }
+
+  /* ---- audio players (the blue rectangles in the design) ---- */
+  .pl { display: flex; flex-direction: column; gap: calc(10 * var(--u)); user-select: none;
+        font-size: calc(13 * var(--u)); line-height: calc(17 * var(--u)); }
+  .pl-top { display: flex; align-items: center; gap: calc(12 * var(--u)); flex: none; }
+  .pl-play { width: calc(32 * var(--u)); height: calc(32 * var(--u)); padding: 0; background: none; color: inherit; cursor: pointer;
+             border: calc(1.5 * var(--u)) solid currentColor; display: grid; place-items: center; transition: background .2s, color .2s; }
+  .pl-play svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+  [data-color="black"] .pl-play:hover { background: #fff; color: #000; }
+  [data-color="white"] .pl-play:hover { background: #000; color: #fff; }
+  .pl .i-pause { display: none; } .pl.playing .i-play { display: none; } .pl.playing .i-pause { display: block; }
+  .pl-time { font-variant-numeric: tabular-nums; margin-left: auto; opacity: .6; }
+  .pl-wave { position: relative; flex: 1 1 auto; cursor: pointer; }
+  .pl-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .pl.missing { border: calc(1 * var(--u)) dashed currentColor; opacity: .45; display: grid; place-items: center; }
+
+  /* ---- YouTube videos (click the thumbnail to play) ---- */
+  .yt { cursor: pointer; }
+  /* ---- image descriptions: hidden until the image is hovered, then the image blurs and the text shows ---- */
+  .hov .fx, .hov .desc { opacity: 0; transition: opacity .35s ease; pointer-events: none; }
+  .hov:hover .fx, .hov:hover .desc, .hov.hover .fx, .hov.hover .desc { opacity: 1; }
+  .yt iframe { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+
+  /* ---- small fixed interface on the design's grid: back (left margin), scroll hint (middle),
+         now playing (right margin). --g is one unit of the 1466-wide design at the current size. ---- */
+  :root { --g: 1px; --ui: #fff; }
+  body[data-ui="light"] { --ui: #000; }
+  .ui { position: fixed; z-index: 9; bottom: max(12px, calc(17 * var(--g))); color: var(--ui);
+        font-size: max(11px, calc(13 * var(--g))); line-height: max(15px, calc(17 * var(--g)));
+        transition: opacity .6s ease, color .6s ease; }
+  .ui.hidden { opacity: 0; pointer-events: none; }
+  /* your arrow from the design, turned to point back / down */
+  .arw { display: inline-block; width: .9em; height: .95em; vertical-align: -.1em; fill: currentColor; }
+  .arw.back { transform: rotate(180deg); }
+  .arw.down { transform: rotate(90deg); }
+  #nav a { display: inline-flex; align-items: center; gap: .55em; }
+  #more { left: 50%; transform: translateX(-50%); }
+  #nav { left: max(12px, calc(17 * var(--g))); }
+  #nav a { color: inherit; text-decoration: none; cursor: pointer; }
+  #nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  #more { cursor: pointer; display: flex; gap: .5em; align-items: baseline; }
+  #more .arw { animation: bob 1.6s ease-in-out infinite; }
+  @keyframes bob { 0%,100% { transform: rotate(90deg) translateX(0); } 50% { transform: rotate(90deg) translateX(3px); } }
+  #np { right: max(12px, calc(17 * var(--g))); display: flex; align-items: center; gap: .75em; cursor: pointer; user-select: none; }
+  #np .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: .8em; }
+  #np .bars i { width: 2px; height: 100%; background: currentColor; transform-origin: bottom; animation: eq 1.1s ease-in-out infinite; }
+  #np .bars i:nth-child(2) { animation-delay: -.4s; } #np .bars i:nth-child(3) { animation-delay: -.8s; }
+  #np.muted .bars i { animation: none; transform: scaleY(.15); }
+  #np.muted .np-title { opacity: .5; text-decoration: line-through; }
+  #np:hover .np-title { text-decoration: underline; text-underline-offset: 3px; }
+  @keyframes eq { 0%,100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+
+  /* ---- links inside work texts ---- */
+  .proj a.lnk rect { fill: transparent; cursor: pointer; }
+  /* ---- can you hear it? (dynamic soundtrack page) ---- */
+  body[data-page="start"] { cursor: pointer; }
+  .hi-panel { color: #fff; font-size: calc(13 * var(--u)); line-height: calc(17 * var(--u)); user-select: none; }
+  .hi-row { position: absolute; left: 0; right: 0; display: flex; justify-content: space-between; white-space: nowrap; }
+  .hi-z span:first-child { color: #9a9a9a; }
+  .hi-opts a { cursor: pointer; text-decoration: none; }
+  .hi-opts a:hover { opacity: .7; }
+  .hi-opts a.on { text-decoration: underline; text-decoration-thickness: calc(0.7 * var(--u)); text-underline-offset: calc(3 * var(--u)); }
+  .hi-slider { position: absolute; left: 0; right: 0; height: calc(16 * var(--u)); cursor: ew-resize; touch-action: none; }
+  .hi-line { position: absolute; left: 0; right: 0; top: calc(6.5 * var(--u)); height: calc(3 * var(--u)); background: #fff; }
+  .hi-tick { position: absolute; top: calc(1 * var(--u)); width: calc(2 * var(--u)); height: calc(15 * var(--u)); background: #fff; transform: translateX(-50%); }
+  .hi-bar { position: absolute; right: 0; height: calc(3 * var(--u)); background: #fff; transition: width .4s linear; }
+  .hi-map { -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
+            mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
+  .hi-map svg { width: 100%; height: 100%; display: block; filter: invert(1) blur(0); transition: filter 1.4s ease; }
+  .hi-map.locked svg { filter: invert(1) blur(calc(9 * var(--u))); }
+  .proj .over > .hi-play { position: absolute; pointer-events: none; transition: opacity .6s ease; }
+  .hi-play svg { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
+  .hi-play .hi-hit { pointer-events: all; cursor: pointer; }
+  .hi-play .hi-label { pointer-events: none; transition: transform .35s cubic-bezier(.2,.8,.2,1); transform-box: fill-box; transform-origin: center; }
+  .hi-play:has(.hi-hit:hover) .hi-label { transform: scale(1.04); }
+  .hi-play.gone { opacity: 0; }
+  .hi-play.gone .hi-hit { pointer-events: none; }
+</style>
+</head>
+<body>
+<!--DEFS-->
+<div id="bgs"></div>
+<div id="stills"></div>
+<div id="fgs"></div>
+<div id="veil"></div>
+<div id="projs"></div>
+<div id="hearit-src" hidden><!--HEARIT_MAP--></div>
+<div id="src" hidden>
+<!--PAGES-->
+</div>
+
+<nav id="nav" class="ui hidden"></nav>
+<div id="more" class="ui hidden" role="button" title="posunout dolů"><svg class="arw down" viewBox="942 6610 24.03 25.75" aria-hidden="true"><path d="M942 6621.15V6624.62H959.655L950.849 6633.43L953.167 6635.75L966.029 6622.88L953.145 6610L950.828 6612.32L959.655 6621.15H942Z"/></svg><span>dolů</span></div>
+<div id="np" class="ui hidden" role="button" title="kliknutím ztlumíš / zapneš zvuk">
+  <span class="bars"><i></i><i></i><i></i></span>
+  <span class="np-title"></span>
+</div>
+
+<script src="audio/onboard-navigation-3.peaks.js"></script>
+<script src="audio/onboard-navigation-2.peaks.js"></script>
+<script src="audio/home.peaks.js"></script>
+<script>/*HEARIT_DATA*/</script>
+<script>/*HEARIT_JS*/</script>
+<script>
+/*LAYOUT*/
+
+/* ======================= CONTENT SETTINGS =======================
+   Themes: their music and the links on their title page.
+   y = top of the arrow in the design, lines = how many lines the link title has.
+   music.type "file" plays an mp3, "noise" plays a generated placeholder hiss.            */
+const HOME_LINKS = [
+  { to: "mesto", x: 2447, y: 7769, lines: 2 },
+  { to: "nostalgie", x: 2447, y: 8111, lines: 1 },
+  { to: "internet", x: 2447, y: 8453, lines: 1 },
+];
+const THEMES = {
+  mesto: { name: "město spí a já bdím",
+    music: { type: "file", src: "audio/onboard-navigation-3.mp3", title: "onboard navigation" },
+    links: [{ to: "hearit", y: 1098, lines: 2 }, { to: "argon", y: 1440, lines: 1 }, { to: "onboard", y: 1723, lines: 2 }, { to: "scintillation", y: 2065, lines: 1 }] },
+  nostalgie: { name: "nostalgie",
+    music: { type: "file", src: "audio/home.mp3", title: "this might be our last time here", note: "(zatím zástupně: home)" },
+    links: [{ to: "amalgam", y: 7769, lines: 1 }, { to: "vzpominky", y: 8111, lines: 2 }, { to: "thismight", y: 8394, lines: 3 }, { to: "homeproj", y: 8736, lines: 1 }] },
+  internet: { name: "internet",
+    music: { type: "noise", title: "nighttime noise", note: "(zatím zástupný šum)" },
+    links: [{ to: "nighttime", y: 11993, lines: 2 }, { to: "ricepaper", y: 12335, lines: 1 }, { to: "onboard", y: 12677, lines: 2 }] },
+  /* not linked from the home screen in the design yet: reachable at #/ostatni */
+  ostatni: { name: "ostatní", music: null,
+    links: [{ to: "stul", y: 14713, lines: 2 }, { to: "vsesmir", y: 15055, lines: 1 }, { to: "keramika", y: 15338, lines: 2 }, { to: "zmenarna", y: 15680, lines: 1 }] },
+};
+/* Projects: videos and audio players. Boxes are [x, y, width, height] in the design's coordinates.
+   The still shown blurred behind a link on hover is the work's biggest picture, unless "still" is set. */
+const PROJECTS = {
+  scintillation: { name: "scintillation", videos: [{ id: "EzAt_ytBqnA", box: [4526, 351, 1449, 675] }] },
+  argon:         { name: "argon", videos: [{ id: "v1VRKN_YuoI", box: [4526, 1428, 963, 675] }] },
+  onboard:       { name: "onboard navigation", tracks: [
+                     { src: "audio/onboard-navigation-3.mp3", peaks: "onboard-navigation-3", title: "onboard navigation 3" },
+                     { src: "audio/onboard-navigation-2.mp3", peaks: "onboard-navigation-2", title: "onboard navigation 2" },
+                     null /* third player in the design: no track yet */ ] },
+  hearit:        { name: "can you hear it?", interactive: true },
+  amalgam:       { name: "amalgam", videos: [{ id: "YHVVTKCp1o0", box: [4533.6, 7761.9, 462.9, 260.4] }] },
+  vzpominky:     { name: "vzpomínky na nostalgii" },
+  thismight:     { name: "this might be our last time here", still: "radial-gradient(circle at 40% 45%,#f6e7c8,#9aa4b3 70%)" },
+  homeproj:      { name: "home", still: "linear-gradient(160deg,#f4f4f2,#cfd3d6)", tracks: [{ src: "audio/home.mp3", peaks: "home", title: "home" }] },
+  ricepaper:     { name: "rice paper", videos: [{ id: "L9LhbiWpTZw", box: [4769, 12324, 1206, 675] }] },
+  nighttime:     { name: "night-time noise" },
+  stul:          { name: "stůl na deskové hry" },
+  vsesmir:       { name: "všesmír" },
+  keramika:      { name: "keramická tvorba" },
+  zmenarna:      { name: "změnárna" },
+};
+const MUSIC_VOLUME = 0.6;
+/* How a theme page turns into a work page:
+   "blurred" – the blurred preview stays blurred, the text fades out, everything fades to the page colour (new)
+   "sharpen" – the preview sharpens first, then fades to the page colour (the previous version)          */
+const PROJECT_TRANSITION = "blurred";
+/* Links react before they are hovered: the closer the cursor is, and the more it moves towards a link,
+   the further its arrow moves and the more its preview fades in. */
+const APPROACH = {
+  range: 420,     // px: further away than this a link doesn't react
+  arrowShift: 12, // design units the arrow moves at full strength
+  clickShift: 30, // design units the arrow jumps when clicked
+  preview: 0.9,   // opacity of the preview at full strength
+};
+/* ================================================================ */
+
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const reflow = (el) => void el.offsetWidth;
+  const T = 1100;
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const SCREENS = ["start", "home", "mesto", "nostalgie", "internet", "ostatni"];
+
+  // ---------- move the built layers into their stacks ----------
+  for (const id of SCREENS) { $("bgs").appendChild($("bg-" + id)); $("fgs").appendChild($("fg-" + id)); }
+  for (const id in PROJECTS) {
+    const p = PROJECTS[id];
+    let sec = $("p-" + id);
+    if (!sec) {   // placeholder page
+      sec = document.createElement("section");
+      sec.className = "proj"; sec.id = "p-" + id; sec.dataset.color = p.color;
+      sec.innerHTML = `<div class="ph"><h1>${p.name}</h1><p class="meta">${p.meta || ""}</p><p>${p.text || ""}</p><div class="box">místo pro video / zvuk</div></div>`;
+    }
+    $("projs").appendChild(sec);
+    p.color = sec.dataset.color;
+    const st = document.createElement("div");
+    st.className = "still blur"; st.id = "still-" + id;
+    const still = p.still || (LAYOUT[id] && LAYOUT[id].still) || "linear-gradient(#111,#111)";
+    st.style.backgroundImage = still.includes("gradient") ? still : `url("${still}")`;
+    $("stills").appendChild(st);
+  }
+  $("src").remove();
+
+  // ---------- link hot spots on the home and theme screens ----------
+  const LINKS = {}; SCREENS.forEach((s) => (LINKS[s] = []));
+  function addHot(screen, l) {
+    const g = $("fg-" + screen).querySelector(".hots");
+    const r = document.createElementNS(SVGNS, "rect");
+    const x = (l.x || 3953) - 12, y = l.y - 14, h = 52 + 32 * ((l.lines || 1) - 1);
+    Object.entries({ x, y, width: 330, height: h, fill: "transparent", class: "hot" }).forEach(([k, v]) => r.setAttribute(k, v));
+    r.addEventListener("click", () => go(l.to));
+    g.appendChild(r);
+    // the arrow drawn next to this link (moving it also moves its copy on the right half)
+    const ax = l.x || 3953;
+    const arrow = Array.from($("text-" + screen).querySelectorAll("path")).find((p) => {
+      const m = /^M\s*([\d.]+)[ ,]([\d.]+)/.exec(p.getAttribute("d") || "");
+      return m && Math.abs(+m[1] - ax) < 1 && Math.abs(+m[2] - (l.y + 11.15)) < 2;
+    });
+    LINKS[screen].push({ to: l.to, hot: r, arrow, intent: 0, clicked: false });
+  }
+
+  HOME_LINKS.forEach((l) => addHot("home", l));
+  for (const t in THEMES) THEMES[t].links.forEach((l) => addHot(t, l));
+
+  // ---------- z-order helpers ----------
+  let z = 1;
+  const raise = (el) => { el.style.zIndex = ++z; };
+  function instantly(fn) { document.body.classList.add("instant"); fn(); reflow(document.body); document.body.classList.remove("instant"); }
+
+  // ---------- state ----------
+  const state = { page: null, theme: null, busy: false };
+  const isScreen = (id) => SCREENS.includes(id);
+
+  // ---------- approach: links react as the cursor heads towards them ----------
+  const previewOf = (to) => (isScreen(to) ? $("bg-" + to) : $("still-" + to));
+  const ptr = { x: -1e4, y: -1e4, vx: 0, vy: 0, t: 0 };
+  addEventListener("pointermove", (e) => {
+    const now = performance.now(), dt = Math.max(8, now - (ptr.t || now - 16)) / 1000;
+    if (ptr.t) { const k = 0.35; ptr.vx += ((e.clientX - ptr.x) / dt - ptr.vx) * k; ptr.vy += ((e.clientY - ptr.y) / dt - ptr.vy) * k; }
+    ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = now;
+  }, { passive: true });
+  document.addEventListener("mouseleave", () => { ptr.x = ptr.y = -1e4; });
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  function setArrow(l, units) { if (l.arrow) l.arrow.setAttribute("transform", units ? `translate(${units.toFixed(2)} 0)` : ""); }
+  function setPreview(l, v) {
+    const el = previewOf(l.to);
+    if (v > 0.004) {
+      if (!el.classList.contains("peek")) { instantly(() => { el.classList.add("peek"); if (!el.classList.contains("on")) el.classList.add("blur"); }); raise(el); }
+      el.style.opacity = v.toFixed(3);
+    } else if (el.classList.contains("peek")) { el.classList.remove("peek"); el.style.opacity = ""; }
+  }
+  // hand a preview over to the class-driven transitions (it animates on from where it is)
+  function commitPreview(el) { el.classList.remove("peek"); el.style.opacity = ""; }
+  function releaseLinks(screen, keep) {
+    for (const l of LINKS[screen] || []) {
+      if (l.to !== keep) { commitPreview(previewOf(l.to)); setArrow(l, 0); }
+      l.intent = 0;
+    }
+  }
+  function approachFrame() {
+    requestAnimationFrame(approachFrame);
+    const now = performance.now();
+    if (now - ptr.t > 60) { ptr.vx *= 0.85; ptr.vy *= 0.85; }
+    if (state.busy || !LINKS[state.page]) return;
+    const speed = Math.hypot(ptr.vx, ptr.vy);
+    for (const l of LINKS[state.page]) {
+      const r = l.hot.getBoundingClientRect();
+      const nx = Math.max(r.left, Math.min(ptr.x, r.right)), ny = Math.max(r.top, Math.min(ptr.y, r.bottom));
+      const dx = nx - ptr.x, dy = ny - ptr.y, d = Math.hypot(dx, dy);
+      let target;
+      if (d === 0) target = 1;
+      else {
+        const prox = clamp(1 - d / APPROACH.range);
+        const toward = speed > 40 ? clamp((ptr.vx * dx + ptr.vy * dy) / (speed * d)) : 0;
+        target = clamp(0.55 * prox ** 1.6 + 0.95 * prox * toward ** 2 * clamp(speed / 900));
+      }
+      l.intent += (target - l.intent) * (target > l.intent ? 0.14 : 0.06);
+      if (l.intent < 0.002) l.intent = 0;
+      setArrow(l, l.intent * APPROACH.arrowShift);
+      setPreview(l, l.intent * APPROACH.preview);
+    }
+  }
+  requestAnimationFrame(approachFrame);
+
+  // ---------- navigation ----------
+  async function go(target, push = true) {
+    if (state.busy || target === state.page) return;
+    state.busy = true;
+    const from = state.page;
+    if (push) history.pushState(null, "", "#/" + target);
+    // click response: the arrow of the clicked link jumps
+    const link = (LINKS[from] || []).find((l) => l.to === target);
+    if (link) { link.arrow && link.arrow.setAttribute("style", "transition: transform .35s cubic-bezier(.2,.8,.2,1)"); setArrow(link, APPROACH.clickShift); }
+    if (isScreen(from)) releaseLinks(from, target);
+    if (isScreen(target)) {
+      if (isScreen(from)) await screenToScreen(from, target);
+      else await projectToScreen(from, target);
+    } else {
+      if (isScreen(from)) await screenToProject(from, target);
+      else { const th = ownerOf(target); await projectToScreen(from, th); state.busy = true; await screenToProject(th, target); }
+    }
+    // arrows on screens we left go back to rest
+    for (const sc in LINKS) if (sc !== state.page) LINKS[sc].forEach((l) => { setArrow(l, 0); if (l.arrow) l.arrow.removeAttribute("style"); });
+    state.busy = false;
+  }
+
+  // a background comes in blurred (from its preview, or from nothing) and then focuses
+  function bringIn(bg) {
+    if (!bg.classList.contains("peek") && !bg.classList.contains("on")) { instantly(() => bg.classList.add("blur")); raise(bg); }
+    commitPreview(bg);
+    bg.classList.add("on"); reflow(bg);
+    bg.classList.remove("blur");
+  }
+  async function screenToScreen(a, b) {
+    const bgA = $("bg-" + a), fgA = $("fg-" + a), fgB = $("fg-" + b);
+    fgA.classList.remove("on"); fgA.classList.add("out");      // text blurs out
+    bringIn($("bg-" + b));                                      // background unblurs and focuses
+    instantly(() => { fgB.classList.add("out"); fgB.classList.remove("on"); });
+    await sleep(350);
+    fgB.classList.remove("out"); fgB.classList.add("on");      // new text blurs in
+    arrive(b);
+    await sleep(T - 350);
+    bgA.classList.remove("on");
+    document.querySelectorAll(".still.on").forEach((s) => s.classList.remove("on"));
+  }
+
+  async function screenToProject(theme, proj) {
+    const st = $("still-" + proj), p = PROJECTS[proj], sec = $("p-" + proj);
+    if (!st.classList.contains("peek") && !st.classList.contains("on")) { instantly(() => st.classList.add("blur")); raise(st); }
+    commitPreview(st);
+    st.classList.add("on"); reflow(st);                                     // the preview comes fully in, still blurred
+    if (PROJECT_TRANSITION === "sharpen") st.classList.remove("blur");      // (previous version: it sharpens)
+    $("fg-" + theme).classList.remove("on"); $("fg-" + theme).classList.add("out");
+    await sleep(PROJECT_TRANSITION === "sharpen" ? 850 : 650);
+    $("veil").style.background = p.color === "white" ? "#fff" : "#000";
+    $("veil").classList.add("on");                                         // fades to the page colour
+    await sleep(750);
+    instantly(() => { st.classList.remove("on"); st.classList.add("blur"); $("bg-" + theme).classList.remove("on"); });
+    sec.scrollTop = 0;
+    sec.classList.add("on");                                               // project page appears from that colour
+    state.theme = THEMES[theme] && THEMES[theme].links.some((l) => l.to === proj) ? theme : ownerOf(proj);
+    arrive(proj);
+    await sleep(600);
+  }
+
+  async function projectToScreen(proj, screen) {
+    const sec = $("p-" + proj);
+    stopProjectMedia(sec);
+    $("veil").style.background = PROJECTS[proj].color === "white" ? "#fff" : "#000";
+    instantly(() => $("veil").classList.add("on"));
+    sec.classList.remove("on");
+    await sleep(500);
+    const bg = $("bg-" + screen), fg = $("fg-" + screen);
+    document.querySelectorAll(".bg.on").forEach((o) => o !== bg && instantly(() => o.classList.remove("on")));
+    instantly(() => { bg.classList.add("blur"); raise(bg); bg.classList.add("on"); fg.classList.add("out"); fg.classList.remove("on"); });
+    $("veil").classList.remove("on");                 // the page colour fades away...
+    bg.classList.remove("blur");                      // ...while the background focuses
+    await sleep(300);
+    fg.classList.remove("out"); fg.classList.add("on");
+    arrive(screen);
+    await sleep(T - 300);
+  }
+
+  // what changes when a page is reached: music, navigation bar
+  function arrive(page) {
+    state.page = page;
+    if (page === "home" || page === "start") music.stop();
+    else if (page === "hearit") music.stop(1);                       // the page plays its own music
+    else if (THEMES[page]) { state.theme = page; if (THEMES[page].music) music.play(page); else music.stop(); }
+    if (page === "mesto") HEARIT.preload();                            // its sounds load while the theme is open
+    if (page === "hearit") HEARIT.enter();
+    renderNav();
+  }
+  const ownerOf = (p) => Object.keys(THEMES).find((t) => THEMES[t].links.some((l) => l.to === p));
+
+  // one back link: work page -> its theme, theme page -> home. Plus grid size and colours of the interface.
+  function renderNav() {
+    const nav = $("nav"), page = state.page;
+    document.body.dataset.page = page;
+    const back = PROJECTS[page] ? state.theme : THEMES[page] ? "home" : null;
+    nav.innerHTML = back ? `<a data-go="${back}">${ARROW_BACK}<span>${back === "home" ? "ondřej starý" : THEMES[back].name}</span></a>` : "";
+    nav.classList.toggle("hidden", !back);
+    document.body.dataset.ui = PROJECTS[page] && PROJECTS[page].color === "white" ? "light" : "dark";
+    layoutUI(); updateMore();
+  }
+  const ARROW_BACK = `<svg class="arw back" viewBox="942 6610 24.03 25.75" aria-hidden="true"><path d="M942 6621.15V6624.62H959.655L950.849 6633.43L953.167 6635.75L966.029 6622.88L953.145 6610L950.828 6612.32L959.655 6621.15H942Z"/></svg>`;
+  function layoutUI() {
+    const W = innerWidth, H = innerHeight;
+    const g = W / 1466;   // same size and position on every page (one unit of the design's width)
+    document.documentElement.style.setProperty("--g", g + "px");
+  }
+  addEventListener("resize", () => { layoutUI(); updateMore(); });
+  $("nav").addEventListener("click", (e) => { const a = e.target.closest("[data-go]"); if (a) go(a.dataset.go); });
+
+  // "scroll down" hint, only while part of a work page is below the screen
+  // where the last real content of a work page ends (px from the top of the page), ignoring empty margin
+  function contentBottom(sec) {
+    const svg = sec.querySelector(".frame > svg");
+    if (!svg) return sec.scrollHeight;
+    if (sec._cb == null) {
+      const vb = svg.viewBox.baseVal; let maxY = vb.y;
+      Array.from(svg.children).forEach((el, i) => {
+        if (i === 0 || el.tagName === "defs") return;          // the page's own background rectangle
+        try { const b = el.getBBox(); if (b.width && b.height) maxY = Math.max(maxY, b.y + b.height); } catch (e) {}
+      });
+      sec._cb = (maxY - vb.y) / vb.height;                    // as a share of the frame's height
+    }
+    let px = sec.querySelector(".frame").offsetHeight * sec._cb;
+    sec.querySelectorAll(".over > *").forEach((o) => { px = Math.max(px, o.offsetTop + o.offsetHeight); });   // players, videos
+    return px;
+  }
+  function updateMore() {
+    const sec = PROJECTS[state.page] && $("p-" + state.page);
+    const hidden = sec ? contentBottom(sec) - (sec.scrollTop + sec.clientHeight) : 0;
+    $("more").classList.toggle("hidden", !(hidden > 24));
+  }
+  document.addEventListener("scroll", (e) => { if (e.target.classList && e.target.classList.contains("proj")) updateMore(); }, true);
+  $("more").addEventListener("click", () => {
+    const sec = $("p-" + state.page); if (sec) sec.scrollBy({ top: sec.clientHeight * 0.8, behavior: "smooth" });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (PROJECTS[state.page]) go(state.theme); else if (THEMES[state.page]) go("home");
+  });
+  window.addEventListener("popstate", () => go(fromHash(), false));
+  // the start screen (the portfolio is all sound): a click anywhere, or on the underlined word, opens home
+  document.addEventListener("click", () => { if (state.page === "start" && !state.busy) go("home"); });
+  function fromHash() {
+    const h = location.hash.replace(/^#\/?/, "");
+    return isScreen(h) || PROJECTS[h] ? h : "start";
+  }
+
+  // ---------- one audio element per file, shared by theme music and the players ----------
+  const audios = {};
+  function sharedAudio(src) {
+    if (!audios[src]) { const a = new Audio(); a.preload = "none"; a.loop = true; a.dataset.src = src; audios[src] = a; }
+    return audios[src];
+  }
+  function ensureSrc(a) { if (!a.getAttribute("src")) a.src = a.dataset.src; }
+
+  // ---------- theme music + now playing indicator ----------
+  const music = (() => {
+    let cur = null, muted = false, ctx = null;
+    const cache = {};
+    const np = $("np");
+    function ramp(src, to, secs, done) {
+      cancelAnimationFrame(src.raf);
+      const from = src.get(), t0 = performance.now();
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / (secs * 1000));
+        src.set(from + (to - from) * k);
+        if (k < 1) src.raf = requestAnimationFrame(step); else if (done) done();
+      };
+      src.raf = requestAnimationFrame(step);
+    }
+    function make(key) {
+      if (cache[key]) return cache[key];
+      const m = THEMES[key].music;
+      let src;
+      if (m.type === "file") {
+        const a = sharedAudio(m.src);
+        src = { audio: a, get: () => a.volume, set: (v) => (a.volume = Math.max(0, Math.min(1, v))),
+                start: () => { ensureSrc(a); a.play().catch(() => {}); }, stop: () => a.pause() };
+      } else {   // placeholder: soft filtered noise with a slow swell
+        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+        const len = ctx.sampleRate * 4, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let last = 0;
+          for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; } }
+        const gain = ctx.createGain(); gain.gain.value = 0;
+        const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+        const lfo = ctx.createOscillator(), lfoGain = ctx.createGain(); lfo.frequency.value = 0.07; lfoGain.gain.value = 500;
+        lfo.connect(lfoGain).connect(lp.frequency); lfo.start();
+        lp.connect(gain).connect(ctx.destination);
+        let node = null, level = 0;
+        src = { get: () => level, set: (v) => { level = v; gain.gain.value = v * 0.8; },
+                start: () => { ctx.resume(); if (!node) { node = ctx.createBufferSource(); node.buffer = buf; node.loop = true; node.connect(lp); node.start(); } },
+                stop: () => { if (node) { node.stop(); node.disconnect(); node = null; } } };
+      }
+      return (cache[key] = src);
+    }
+    function show() {
+      const m = cur && THEMES[cur.key].music;
+      np.classList.toggle("hidden", !cur);
+      np.classList.toggle("muted", muted);
+      if (m) { const t = np.querySelector(".np-title"); t.textContent = m.title + (m.note ? " *" : ""); np.title = m.note ? m.title + " " + m.note : ""; }
+    }
+    function play(key) {
+      if (!THEMES[key].music) return stop();
+      if (cur && cur.key === key) return;
+      stop(1.2);
+      const src = make(key);
+      cur = { key, src };
+      if (!(src.audio && !src.audio.paused)) src.set(0);   // already playing (started on a work page): just take it over
+      src.start();
+      ramp(src, muted ? 0 : MUSIC_VOLUME, 2.5);
+      show();
+    }
+    function stop(secs = 1.2) {
+      if (!cur) return;
+      const src = cur.src; cur = null;
+      ramp(src, 0, secs, () => src.stop());
+      show();
+    }
+    np.addEventListener("click", () => {
+      muted = !muted;
+      if (cur) ramp(cur.src, muted ? 0 : MUSIC_VOLUME, 0.6);
+      show();
+    });
+    // a work's player takes over the theme track it shares a file with: keep it playing, stop managing it
+    function owns(a) { return !!(cur && cur.src.audio === a); }
+    function release() { if (cur) { cancelAnimationFrame(cur.src.raf); cur = null; show(); } }
+    return { play, stop, owns, release, ramp };
+  })();
+
+  // ---------- project pages: players and videos ----------
+  const players = [];
+  function boxStyle(el, box, frame) {
+    const [fx, fy, fw, fh] = frame, [x, y, w, h] = box;
+    Object.assign(el.style, { left: (x - fx) / fw * 100 + "%", top: (y - fy) / fh * 100 + "%", width: w / fw * 100 + "%", height: h / fh * 100 + "%" });
+  }
+  const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0");
+                       return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+
+  function makePlayer(over, box, frame, tr, n) {
+    const el = document.createElement("div");
+    boxStyle(el, box, frame);
+    over.appendChild(el);
+    if (!tr) { el.className = "pl missing"; el.textContent = `skladba ${n} – zatím chybí`; return; }
+    el.className = "pl";
+    el.innerHTML = `<div class="pl-top"><button class="pl-play" type="button" aria-label="přehrát">
+      <svg class="i-play" viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z" fill="currentColor"/></svg>
+      <svg class="i-pause" viewBox="0 0 14 14"><path d="M3 2h3v10H3zM8 2h3v10H8z" fill="currentColor"/></svg></button>
+      <span class="pl-title">${tr.title}</span><span class="pl-time">0:00</span></div><div class="pl-wave"><canvas></canvas></div>`;
+    const peaks = (window.ONBOARD_PEAKS || {})[tr.peaks] || { duration: 0, peaks: [] };
+    const audio = sharedAudio(tr.src);
+    const p = { el, audio, peaks, tr, pending: null };
+    const dur = () => (isFinite(audio.duration) && audio.duration > 0 ? audio.duration : peaks.duration);
+    const canvas = el.querySelector("canvas"), timeEl = el.querySelector(".pl-time");
+    const max = Math.max(0.001, ...peaks.peaks);
+    function draw() {
+      const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (!r.width) return;
+      canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+      const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+      const color = getComputedStyle(el).color, step = 3 * dpr, n = Math.floor(W / step);
+      const prog = dur() ? audio.currentTime / dur() : 0;
+      g.clearRect(0, 0, W, H);
+      for (let i = 0; i < n; i++) {
+        const a = Math.floor(i / n * peaks.peaks.length), b = Math.max(a + 1, Math.floor((i + 1) / n * peaks.peaks.length));
+        let v = 0; for (let j = a; j < b; j++) v = Math.max(v, peaks.peaks[j] || 0);
+        const h = Math.max(dpr, v / max * H * 0.95);
+        g.globalAlpha = i / n < prog ? 1 : 0.3; g.fillStyle = color;
+        g.fillRect(i * step, (H - h) / 2, step - dpr, h);
+      }
+      timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(dur())}`;
+    }
+    p.draw = draw;
+    let raf = 0;
+    const loop = () => { if (el.closest(".proj.on")) draw(); if (!audio.paused) raf = requestAnimationFrame(loop); };
+    audio.addEventListener("play", () => { el.classList.add("playing"); cancelAnimationFrame(raf); loop(); });
+    audio.addEventListener("pause", () => { el.classList.remove("playing"); draw(); });
+    audio.addEventListener("loadedmetadata", () => { if (p.pending != null) { audio.currentTime = p.pending * dur(); p.pending = null; } draw(); });
+    function start() {
+      ensureSrc(audio);
+      players.forEach((o) => o.audio !== audio && o.audio.pause());
+      if (music.owns(audio)) music.release();   // the theme track is this track: carry on from where it is
+      else music.stop(0.8);                     // other media playing: theme music fades out
+      const lvl = { get: () => audio.volume, set: (v) => (audio.volume = v) };
+      music.ramp(lvl, 1, 0.5);
+      audio.play().catch(() => {});
+    }
+    el.querySelector(".pl-play").addEventListener("click", () => {
+      if (audio.paused) start();
+      else { audio.pause(); if (music.owns(audio)) music.release(); }
+    });
+    if (!audio.paused) el.classList.add("playing");
+    el.querySelector(".pl-wave").addEventListener("click", (e) => {
+      const r = e.currentTarget.getBoundingClientRect(), k = (e.clientX - r.left) / r.width;
+      if (audio.readyState >= 1) audio.currentTime = k * dur(); else p.pending = k;
+      if (audio.paused) start(); else draw();
+    });
+    if (window.ResizeObserver) new ResizeObserver(draw).observe(canvas);
+    players.push(p);
+  }
+
+  // ---------- image descriptions ----------
+  // Text drawn on top of an image in the design is its description. It is grouped with the image,
+  // hidden, and shown over a blurred copy of the image while the image is hovered.
+  const DESC_BLUR = 9, DESC_DIM = 0.25;
+  const LINK_DX = -1, LINK_DY = -4;       // where a text's first letter starts relative to the text box (design units)   // blur strength (design units) and how much the image darkens
+  (function () {
+    const defs = document.querySelector("svg.defs defs");
+    defs.insertAdjacentHTML("beforeend", `<filter id="desc-blur" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${DESC_BLUR}"/><feComponentTransfer><feFuncA type="table" tableValues="1 1"/></feComponentTransfer></filter>`);
+    let n = 0;
+    document.querySelectorAll(".proj:not(#p-hearit) svg").forEach((svg) => {   // (on hearit the text over the map is its play button)
+      const groups = [];
+      for (const el of Array.from(svg.children)) {
+        if (el.tagName === "rect" && /^url\(#pattern/.test(el.getAttribute("fill") || "")) {
+          const b = el.getBBox();
+          if (b.width < 1400) groups.push({ el, b, desc: [] });
+        } else if (el.tagName === "path" && groups.length) {
+          const b = el.getBBox();
+          const host = groups.filter((g) => b.x >= g.b.x - 2 && b.y >= g.b.y - 2 && b.x + b.width <= g.b.x + g.b.width + 2 && b.y + b.height <= g.b.y + g.b.height + 2).pop();
+          if (host) host.desc.push(el);
+        }
+      }
+      for (const g of groups) {
+        if (!g.desc.length) continue;
+        const id = "pic" + n++, NS = "http://www.w3.org/2000/svg", { x, y, width: w, height: h } = g.b;
+        const wrap = document.createElementNS(NS, "g");
+        wrap.setAttribute("class", "hov");
+        wrap.dataset.box = [x, y, w, h].join(",");
+        g.el.replaceWith(wrap);
+        g.el.id = id;
+        wrap.innerHTML = `<clipPath id="${id}-c"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${g.el.getAttribute("rx") || 0}"/></clipPath>`
+          + `<g class="fx" clip-path="url(#${id}-c)"><use href="#${id}" filter="url(#desc-blur)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#000" opacity="${DESC_DIM}"/></g>`;
+        wrap.insertBefore(g.el, wrap.firstChild.nextSibling);
+        const d = document.createElementNS(NS, "g");
+        d.setAttribute("class", "desc");
+        g.desc.forEach((p) => d.appendChild(p));
+        wrap.appendChild(d);
+      }
+    });
+  })();
+  // videos and players sit above the picture, so they pass their hover on to it
+  function linkHover(el, sec, box) {
+    const hit = Array.from(sec.querySelectorAll(".hov")).filter((g) => {
+      const [x, y, w, h] = g.dataset.box.split(",").map(Number);
+      return box[0] >= x - 2 && box[1] >= y - 2 && box[0] + box[2] <= x + w + 2 && box[1] + box[3] <= y + h + 2;
+    });
+    el.addEventListener("mouseenter", () => { if (!el.querySelector("iframe")) hit.forEach((g) => g.classList.add("hover")); });
+    el.addEventListener("mouseleave", () => hit.forEach((g) => g.classList.remove("hover")));
+    el.addEventListener("click", () => hit.forEach((g) => g.classList.remove("hover")));
+  }
+
+  function makeVideo(over, v, frame) {
+    const el = document.createElement("div");
+    el.className = "yt"; el.title = "přehrát video";
+    boxStyle(el, v.box, frame);
+    el.addEventListener("click", () => {
+      if (el.firstChild) return;
+      players.forEach((o) => { if (!music.owns(o.audio)) o.audio.pause(); });
+      music.stop(0.8);
+      el.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&rel=0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`;
+    });
+    over.appendChild(el);
+    linkHover(el, over.closest(".proj"), v.box);
+  }
+
+  // links in the texts: Figma gives each link's box relative to the text it is in
+  for (const id in PROJECTS) {
+    const L = LAYOUT[id]; if (!L || !L.links || !L.links.length) continue;
+    const svg = $("p-" + id).querySelector(".frame > svg");
+    L.links.forEach((l) => {
+      if (l.href.startsWith("#")) return;   // links inside the design file itself
+      let box = l.abs;   // placed from its underline by the build
+      if (!box) {        // else: the nearest text before it that the link's box fits inside
+        const fits = (b) => l.box[0] + l.box[2] <= b.width + 4 && l.box[1] + l.box[3] <= b.height + 8;
+        const host = l.hosts.map((h) => svg.querySelector(`[data-lh="${h}"]`)).find((el) => el && fits(el.getBBox())); if (!host) return;
+        const b = host.getBBox();
+        box = [b.x + LINK_DX + l.box[0], b.y + LINK_DY + l.box[1], l.box[2], l.box[3]];
+      }
+      const a = document.createElementNS(SVGNS, "a");
+      a.setAttribute("href", l.href); a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener"); a.setAttribute("class", "lnk");
+      const r = document.createElementNS(SVGNS, "rect");
+      Object.entries({ x: box[0], y: box[1], width: box[2], height: box[3] }).forEach(([k, v]) => r.setAttribute(k, v));
+      a.appendChild(r); svg.appendChild(a);
+    });
+  }
+
+  for (const id in PROJECTS) {
+    const p = PROJECTS[id], L = LAYOUT[id];
+    if (!L) continue;
+    const over = $("p-" + id).querySelector(".over");
+    (p.videos || []).forEach((v) => makeVideo(over, v, L.frame));
+    (p.tracks || []).forEach((tr, i) => makePlayer(over, L.players[i], L.frame, tr, i + 1));
+  }
+
+  function stopProjectMedia(sec) {
+    if (sec.id === "p-hearit") HEARIT.leave();
+    players.forEach((p) => { if (sec.contains(p.el) && !music.owns(p.audio)) p.audio.pause(); });
+    sec.querySelectorAll(".yt").forEach((y) => (y.innerHTML = ""));
+  }
+
+  // ---------- first page (from the address, e.g. #/nostalgie) ----------
+  const first = fromHash();
+  instantly(() => {
+    if (PROJECTS[first]) {
+      const theme = Object.keys(THEMES).find((t) => THEMES[t].links.some((l) => l.to === first));
+      state.theme = theme;
+      $("p-" + first).classList.add("on");
+      state.page = first; renderNav();
+      if (first === "hearit") HEARIT.enter();
+    } else {
+      $("bg-" + first).classList.add("blur");
+      state.page = first; renderNav();
+      if (THEMES[first]) {    // browsers allow sound only after a click
+        state.theme = first;
+        const startOnClick = () => { if (THEMES[first].music) music.play(first); document.removeEventListener("pointerdown", startOnClick, true); };
+        document.addEventListener("pointerdown", startOnClick, true);
+      }
+    }
+  });
+  if (!location.hash) history.replaceState(null, "", "#/" + first);
+  if (isScreen(first)) {   // opening screen: background fades in blurred and focuses, then the text
+    requestAnimationFrame(() => {
+      bringIn($("bg-" + first));
+      setTimeout(() => { $("fg-" + first).classList.remove("out"); $("fg-" + first).classList.add("on"); }, 400);
+    });
+  }
+})();
+</script>
+</body>
+</html>
