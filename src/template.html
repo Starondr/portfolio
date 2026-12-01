@@ -124,8 +124,7 @@
   .hi-line { position: absolute; left: 0; right: 0; top: calc(6.5 * var(--u)); height: calc(3 * var(--u)); background: #fff; }
   .hi-tick { position: absolute; top: calc(1 * var(--u)); width: calc(2 * var(--u)); height: calc(15 * var(--u)); background: #fff; transform: translateX(-50%); }
   .hi-bar { position: absolute; right: 0; height: calc(3 * var(--u)); background: #fff; transition: width .4s linear; }
-  .hi-map { -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
-            mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%); }
+  /* the map's edge is an organic mask made of its zones (hearit.js) */
   .hi-map svg { width: 100%; height: 100%; display: block; filter: invert(1) blur(0); transition: filter 1.4s ease; }
   .hi-map.locked svg { filter: invert(1) blur(calc(9 * var(--u))); }
   .proj .over > .hi-play { position: absolute; pointer-events: none; transition: opacity .6s ease; }
@@ -213,13 +212,19 @@ const MUSIC_VOLUME = 0.6;
    "blurred" – the blurred preview stays blurred, the text fades out, everything fades to the page colour (new)
    "sharpen" – the preview sharpens first, then fades to the page colour (the previous version)          */
 const PROJECT_TRANSITION = "blurred";
-/* Links react before they are hovered: the closer the cursor is, and the more it moves towards a link,
-   the further its arrow moves and the more its preview fades in. */
+/* Links react before they are hovered: when the cursor is clearly on its way to a link (moving towards it,
+   steadily, and not too far off), the link's arrow moves and its preview fades in. Wandering around the page
+   or passing by doesn't trigger it; hovering the link itself always does. */
 const APPROACH = {
-  range: 420,     // px: further away than this a link doesn't react
+  range: 380,     // px: further away than this a link doesn't react
+  cone: 0.8,      // how straight at the link the cursor has to move (1 = exactly at it, 0.8 ≈ within 37°)
+  settle: 0.18,   // s: how long the cursor has to keep heading there before the link reacts
+  near: 36,       // px: this close a link reacts even to a still cursor
   arrowShift: 12, // design units the arrow moves at full strength
-  clickShift: 30, // design units the arrow jumps when clicked
   preview: 0.9,   // opacity of the preview at full strength
+  fadeIn: 0.15,   // s: how softly the preview follows (higher = softer, slower)
+  fadeOut: 0.25,
+  clickPull: 7,   // design units the arrow is pulled towards the text when the link is clicked, before it springs back
 };
 /* ================================================================ */
 
@@ -276,7 +281,12 @@ const APPROACH = {
   // ---------- z-order helpers ----------
   let z = 1;
   const raise = (el) => { el.style.zIndex = ++z; };
-  function instantly(fn) { document.body.classList.add("instant"); fn(); reflow(document.body); document.body.classList.remove("instant"); }
+  // change classes without animating — only on the given elements, so transitions running elsewhere carry on
+  // (doing this on the whole page cut every running fade short: the sharp cuts between screens)
+  function instantly(els, fn) {
+    els = [].concat(els);
+    els.forEach((e) => e.classList.add("instant")); fn(); els.forEach(reflow); els.forEach((e) => e.classList.remove("instant"));
+  }
 
   // ---------- state ----------
   const state = { page: null, theme: null, busy: false };
@@ -296,7 +306,7 @@ const APPROACH = {
   function setPreview(l, v) {
     const el = previewOf(l.to);
     if (v > 0.004) {
-      if (!el.classList.contains("peek")) { instantly(() => { el.classList.add("peek"); if (!el.classList.contains("on")) el.classList.add("blur"); }); raise(el); }
+      if (!el.classList.contains("peek")) { instantly(el, () => { el.classList.add("peek"); if (!el.classList.contains("on")) el.classList.add("blur"); }); raise(el); }
       el.style.opacity = v.toFixed(3);
     } else if (el.classList.contains("peek")) { el.classList.remove("peek"); el.style.opacity = ""; }
   }
@@ -305,33 +315,63 @@ const APPROACH = {
   function releaseLinks(screen, keep) {
     for (const l of LINKS[screen] || []) {
       if (l.to !== keep) { commitPreview(previewOf(l.to)); setArrow(l, 0); }
-      l.intent = 0;
+      l.intent = l.shown = l.heading = 0;
     }
   }
-  function approachFrame() {
+  let lastFrame = 0;
+  function approachFrame(now) {
     requestAnimationFrame(approachFrame);
-    const now = performance.now();
-    if (now - ptr.t > 60) { ptr.vx *= 0.85; ptr.vy *= 0.85; }
+    const dt = Math.min(0.1, lastFrame ? (now - lastFrame) / 1000 : 0.016); lastFrame = now;
+    if (now - ptr.t > 60) { const k = Math.exp(-dt / 0.05); ptr.vx *= k; ptr.vy *= k; }   // a resting cursor has no heading
     if (state.busy || !LINKS[state.page]) return;
     const speed = Math.hypot(ptr.vx, ptr.vy);
     for (const l of LINKS[state.page]) {
       const r = l.hot.getBoundingClientRect();
       const nx = Math.max(r.left, Math.min(ptr.x, r.right)), ny = Math.max(r.top, Math.min(ptr.y, r.bottom));
       const dx = nx - ptr.x, dy = ny - ptr.y, d = Math.hypot(dx, dy);
+      // heading: is the cursor moving straight at this link? Built up over APPROACH.settle, so a pass-by doesn't count
+      const aim = speed > 80 && d > 0 ? clamp(((ptr.vx * dx + ptr.vy * dy) / (speed * d) - APPROACH.cone) / (1 - APPROACH.cone)) : 0;
+      const kh = 1 - Math.exp(-dt / APPROACH.settle);
+      l.heading = (l.heading || 0) + (aim - (l.heading || 0)) * (aim > (l.heading || 0) ? kh : kh * 2.5);
       let target;
       if (d === 0) target = 1;
       else {
         const prox = clamp(1 - d / APPROACH.range);
-        const toward = speed > 40 ? clamp((ptr.vx * dx + ptr.vy * dy) / (speed * d)) : 0;
-        target = clamp(0.55 * prox ** 1.6 + 0.95 * prox * toward ** 2 * clamp(speed / 900));
+        const near = clamp(1 - d / APPROACH.near) ** 2;
+        const going = l.heading ** 1.5 * (0.35 + 0.65 * prox) * prox ** 0.5;
+        // while the cursor rests close to where it was heading, keep what was shown (no flicker when it pauses)
+        const hold = speed < 80 ? l.intent * clamp(prox * 1.6) : 0;
+        target = clamp(Math.max(near, going, hold));
       }
-      l.intent += (target - l.intent) * (target > l.intent ? 0.14 : 0.06);
-      if (l.intent < 0.002) l.intent = 0;
-      setArrow(l, l.intent * APPROACH.arrowShift);
-      setPreview(l, l.intent * APPROACH.preview);
+      // eased twice (cursor -> intent -> shown), time-based, so the fade is smooth at any frame rate
+      const ki = 1 - Math.exp(-dt / (target > l.intent ? 0.12 : 0.3));
+      l.intent += (target - l.intent) * ki;
+      const ks = 1 - Math.exp(-dt / (l.intent > (l.shown || 0) ? APPROACH.fadeIn : APPROACH.fadeOut));
+      l.shown = (l.shown || 0) + (l.intent - (l.shown || 0)) * ks;
+      if (l.shown < 0.002 && l.intent < 0.002) l.shown = l.intent = 0;
+      if (!l.springing) setArrow(l, l.shown * APPROACH.arrowShift);
+      setPreview(l, l.shown * APPROACH.preview);
     }
   }
   requestAnimationFrame(approachFrame);
+
+  // click feedback: the arrow is pulled a little towards its text, then let go — it springs back
+  // past its resting place and settles, like a plucked string
+  function springArrow(l) {
+    if (!l.arrow) return;
+    const from = (l.shown || 0) * APPROACH.arrowShift, pull = from + APPROACH.clickPull, t0 = performance.now();
+    l.springing = true;
+    const step = (now) => {
+      if (!l.springing) return;
+      const t = (now - t0) / 1000, PULL = 0.09;
+      let x;
+      if (t < PULL) { const k = t / PULL; x = from + (pull - from) * (1 - (1 - k) ** 3); }        // pulled
+      else { const u = t - PULL; x = pull * Math.exp(-u / 0.13) * Math.cos(2 * Math.PI * u / 0.36); }   // released
+      setArrow(l, x);
+      if (t < 1.2) requestAnimationFrame(step); else { setArrow(l, 0); l.springing = false; }
+    };
+    requestAnimationFrame(step);
+  }
 
   // ---------- navigation ----------
   async function go(target, push = true) {
@@ -341,7 +381,7 @@ const APPROACH = {
     if (push) history.pushState(null, "", "#/" + target);
     // click response: the arrow of the clicked link jumps
     const link = (LINKS[from] || []).find((l) => l.to === target);
-    if (link) { link.arrow && link.arrow.setAttribute("style", "transition: transform .35s cubic-bezier(.2,.8,.2,1)"); setArrow(link, APPROACH.clickShift); }
+    if (link) springArrow(link);
     if (isScreen(from)) releaseLinks(from, target);
     if (isScreen(target)) {
       if (isScreen(from)) await screenToScreen(from, target);
@@ -351,13 +391,13 @@ const APPROACH = {
       else { const th = ownerOf(target); await projectToScreen(from, th); state.busy = true; await screenToProject(th, target); }
     }
     // arrows on screens we left go back to rest
-    for (const sc in LINKS) if (sc !== state.page) LINKS[sc].forEach((l) => { setArrow(l, 0); if (l.arrow) l.arrow.removeAttribute("style"); });
+    for (const sc in LINKS) if (sc !== state.page) LINKS[sc].forEach((l) => { l.springing = false; setArrow(l, 0); });
     state.busy = false;
   }
 
   // a background comes in blurred (from its preview, or from nothing) and then focuses
   function bringIn(bg) {
-    if (!bg.classList.contains("peek") && !bg.classList.contains("on")) { instantly(() => bg.classList.add("blur")); raise(bg); }
+    if (!bg.classList.contains("peek") && !bg.classList.contains("on")) { instantly(bg, () => bg.classList.add("blur")); raise(bg); }
     commitPreview(bg);
     bg.classList.add("on"); reflow(bg);
     bg.classList.remove("blur");
@@ -366,18 +406,19 @@ const APPROACH = {
     const bgA = $("bg-" + a), fgA = $("fg-" + a), fgB = $("fg-" + b);
     fgA.classList.remove("on"); fgA.classList.add("out");      // text blurs out
     bringIn($("bg-" + b));                                      // background unblurs and focuses
-    instantly(() => { fgB.classList.add("out"); fgB.classList.remove("on"); });
+    bgA.classList.add("blur");                                  // while the old one blurs away under it
+    instantly(fgB, () => { fgB.classList.add("out"); fgB.classList.remove("on"); });
     await sleep(350);
     fgB.classList.remove("out"); fgB.classList.add("on");      // new text blurs in
     arrive(b);
     await sleep(T - 350);
-    bgA.classList.remove("on");
+    instantly(bgA, () => { bgA.classList.remove("on"); bgA.classList.remove("blur"); });
     document.querySelectorAll(".still.on").forEach((s) => s.classList.remove("on"));
   }
 
   async function screenToProject(theme, proj) {
     const st = $("still-" + proj), p = PROJECTS[proj], sec = $("p-" + proj);
-    if (!st.classList.contains("peek") && !st.classList.contains("on")) { instantly(() => st.classList.add("blur")); raise(st); }
+    if (!st.classList.contains("peek") && !st.classList.contains("on")) { instantly(st, () => st.classList.add("blur")); raise(st); }
     commitPreview(st);
     st.classList.add("on"); reflow(st);                                     // the preview comes fully in, still blurred
     if (PROJECT_TRANSITION === "sharpen") st.classList.remove("blur");      // (previous version: it sharpens)
@@ -386,7 +427,7 @@ const APPROACH = {
     $("veil").style.background = p.color === "white" ? "#fff" : "#000";
     $("veil").classList.add("on");                                         // fades to the page colour
     await sleep(750);
-    instantly(() => { st.classList.remove("on"); st.classList.add("blur"); $("bg-" + theme).classList.remove("on"); });
+    instantly([st, $("bg-" + theme)], () => { st.classList.remove("on"); st.classList.add("blur"); $("bg-" + theme).classList.remove("on"); });
     sec.scrollTop = 0;
     sec.classList.add("on");                                               // project page appears from that colour
     state.theme = THEMES[theme] && THEMES[theme].links.some((l) => l.to === proj) ? theme : ownerOf(proj);
@@ -398,12 +439,12 @@ const APPROACH = {
     const sec = $("p-" + proj);
     stopProjectMedia(sec);
     $("veil").style.background = PROJECTS[proj].color === "white" ? "#fff" : "#000";
-    instantly(() => $("veil").classList.add("on"));
+    instantly($("veil"), () => $("veil").classList.add("on"));
     sec.classList.remove("on");
     await sleep(500);
     const bg = $("bg-" + screen), fg = $("fg-" + screen);
-    document.querySelectorAll(".bg.on").forEach((o) => o !== bg && instantly(() => o.classList.remove("on")));
-    instantly(() => { bg.classList.add("blur"); raise(bg); bg.classList.add("on"); fg.classList.add("out"); fg.classList.remove("on"); });
+    document.querySelectorAll(".bg.on").forEach((o) => o !== bg && instantly(o, () => o.classList.remove("on")));
+    instantly([bg, fg], () => { bg.classList.add("blur"); raise(bg); bg.classList.add("on"); fg.classList.add("out"); fg.classList.remove("on"); });
     $("veil").classList.remove("on");                 // the page colour fades away...
     bg.classList.remove("blur");                      // ...while the background focuses
     await sleep(300);
@@ -735,7 +776,7 @@ const APPROACH = {
 
   // ---------- first page (from the address, e.g. #/nostalgie) ----------
   const first = fromHash();
-  instantly(() => {
+  instantly(document.body, () => {
     if (PROJECTS[first]) {
       const theme = Object.keys(THEMES).find((t) => THEMES[t].links.some((l) => l.to === first));
       state.theme = theme;

@@ -125,9 +125,13 @@ window.HEARIT = (function () {
     hit.addEventListener("click", play);
     SHOW = D.zones.map((z, i) => (SOUNDS()[slug(z.name) + "-day"] || SOUNDS()[slug(z.name) + "-night"]) ? i : -1).filter((i) => i >= 0);
     const pts = SHOW.flatMap((i) => D.zones[i].pts).concat(D.legs.flatMap((l) => l.pts));
-    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), m = 45;
-    svg.setAttribute("viewBox", [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) - Math.min(...xs) + 2 * m, Math.max(...ys) - Math.min(...ys) + 2 * m].join(" "));
-    D.zones.forEach((z, i) => { if (!SHOW.includes(i)) { const e = svg.querySelector("#zone-" + i); if (e) e.setAttribute("opacity", 0.35); } });
+    // the map spans all the zones (not only the ones with sound yet) and fades out along their outline,
+    // so the edge of the map follows the city's zones instead of a circle
+    const all = D.zones.flatMap((z) => z.pts).concat(pts);
+    const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), m = 30;
+    const VB = [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) - Math.min(...xs) + 2 * m, Math.max(...ys) - Math.min(...ys) + 2 * m];
+    svg.setAttribute("viewBox", VB.join(" "));
+    D.zones.forEach((z, i) => { if (!SHOW.includes(i)) { const e = svg.querySelector("#zone-" + i); if (e) e.setAttribute("opacity", 0.75); } });
     const sp = svg.querySelector("#pois"); if (sp) sp.setAttribute("display", "none");
     const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; };
     const glowG = el("g", { style: "mix-blend-mode:multiply", "pointer-events": "none" });
@@ -148,6 +152,18 @@ window.HEARIT = (function () {
     const drop = () => { S.dragging = false; dot.style.cursor = "grab"; };
     dot.addEventListener("pointerup", drop); dot.addEventListener("pointercancel", drop);
     sec.addEventListener("pointerdown", wake, true);
+    // organic edge: a soft mask made of the zones themselves, a little grown, blurred
+    const defs = svg.querySelector("defs") || svg.insertBefore(document.createElementNS(NS, "defs"), svg.firstChild);
+    const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+    const blur = mk("filter", { id: "hi-edge-blur", x: "-30%", y: "-30%", width: "160%", height: "160%" }, defs);
+    mk("feGaussianBlur", { stdDeviation: 26 }, blur);
+    const mask = mk("mask", { id: "hi-edge", maskUnits: "userSpaceOnUse", x: VB[0] - 200, y: VB[1] - 200, width: VB[2] + 400, height: VB[3] + 400 }, defs);
+    const mg = mk("g", { fill: "#fff", stroke: "#fff", "stroke-width": 46, "stroke-linejoin": "round", filter: "url(#hi-edge-blur)" }, mask);
+    D.zones.forEach((z) => mk("path", { d: "M" + z.pts.map((p) => p.join(" ")).join("L") + "Z" }, mg));
+    const keep = [defs, trailG, poiG, halo, dot];
+    const wrap = document.createElementNS(NS, "g"); wrap.setAttribute("mask", "url(#hi-edge)");
+    Array.from(svg.children).filter((c) => !keep.includes(c)).forEach((c) => wrap.appendChild(c));
+    svg.insertBefore(wrap, defs.nextSibling);
   }
   function showOpts() {
     ui.wx.forEach((a) => a.classList.toggle("on", a.dataset.v === S.wx));
