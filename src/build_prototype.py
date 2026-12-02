@@ -184,7 +184,8 @@ for pid, p in pages.items():
                     f'<div class="over"></div></div></section>')
         big = max(p["pics"], key=lambda q: q["box"][2] * q["box"][3])["img"] if p["pics"] else None
         if os.path.exists(os.path.join(HERE, "img", f"prev-{pid}.jpg")): big = f"img/prev-{pid}.jpg"
-        layout[pid] = {"frame": p["frame"], "color": p["color"], "players": p["players"], "links": p["links"], "still": big}
+        layout[pid] = {"frame": p["frame"], "color": p["color"], "players": p["players"], "links": p["links"], "still": big,
+                       "pics": [[q["img"]] + q["box"] for q in p["pics"]]}
 
 tpl = open(os.path.join(SRCDIR, "template.html"), encoding="utf-8").read()
 hearit = open(os.path.join(HERE, "hearit", "map.svg"), encoding="utf-8").read()

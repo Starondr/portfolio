@@ -178,24 +178,25 @@ const HOME_LINKS = [
 ];
 const THEMES = {
   mesto: { name: "město spí a já bdím",
-    music: { type: "file", src: "audio/onboard-navigation-3.mp3", title: "onboard navigation" },
+    music: { type: "file", src: "audio/onboard-navigation-4.mp3", title: "onboard navigation 4" },
     links: [{ to: "hearit", y: 1098, lines: 2 }, { to: "argon", y: 1440, lines: 1 }, { to: "onboard", y: 1723, lines: 2 }, { to: "scintillation", y: 2065, lines: 1 }] },
   nostalgie: { name: "nostalgie",
     music: { type: "file", src: "audio/home.mp3", title: "this might be our last time here", note: "(zatím zástupně: home)" },
     links: [{ to: "amalgam", y: 7769, lines: 1 }, { to: "vzpominky", y: 8111, lines: 2 }, { to: "thismight", y: 8394, lines: 3 }, { to: "homeproj", y: 8736, lines: 1 }] },
   internet: { name: "internet",
-    music: { type: "noise", title: "nighttime noise", note: "(zatím zástupný šum)" },
+    music: { type: "file", src: "audio/nighttime-noise.mp3", title: "nighttime noise" },
     links: [{ to: "nighttime", y: 11993, lines: 2 }, { to: "ricepaper", y: 12335, lines: 1 }, { to: "onboard", y: 12677, lines: 2 }] },
   /* linked from home only in the herní média version */
   ostatni: { name: "ostatní", music: null,
     links: [{ to: "stul", y: 14713, lines: 2 }, { to: "vsesmir", y: 15055, lines: 1 }, { to: "keramika", y: 15338, lines: 2 }, { to: "zmenarna", y: 15680, lines: 1 }] },
 };
 /* Projects: videos and audio players. Boxes are [x, y, width, height] in the design's coordinates.
-   The still shown blurred behind a link on hover is the work's biggest picture, unless "still" is set. */
+   The still shown blurred behind a link on hover is the work's biggest picture, unless "still" is set,
+   or "stillAt": [x, y] picks the picture of the page at that point of the design ("top" = the topmost picture). */
 const PROJECTS = {
   scintillation: { name: "scintillation", videos: [{ id: "EzAt_ytBqnA", box: [4526, 351, 1449, 675] }] },
   argon:         { name: "argon", videos: [{ id: "v1VRKN_YuoI", box: [4526, 1428, 963, 675] }] },
-  onboard:       { name: "onboard navigation", tracks: [
+  onboard:       { name: "onboard navigation", stillAt: [5650, 3540] /* cover art onboard navigation 3 */, tracks: [
                      { src: "audio/onboard-navigation-3.mp3", peaks: "onboard-navigation-3", title: "onboard navigation 3" },
                      { src: "audio/onboard-navigation-2.mp3", peaks: "onboard-navigation-2", title: "onboard navigation 2" },
                      { src: "audio/onboard-navigation-4.mp3", peaks: "onboard-navigation-4", title: "onboard navigation 4" } ] },
@@ -207,15 +208,19 @@ const PROJECTS = {
   ricepaper:     { name: "rice paper", videos: [{ id: "L9LhbiWpTZw", box: [4769, 12324, 1206, 675] }] },
   nighttime:     { name: "night-time noise" },
   stul:          { name: "stůl na deskové hry" },
-  vsesmir:       { name: "všesmír" },
+  vsesmir:       { name: "všesmír", stillAt: "top" },
   keramika:      { name: "keramická tvorba" },
-  zmenarna:      { name: "změnárna" },
+  zmenarna:      { name: "změnárna", videos: [{ id: "TOUUFK1zwjI", box: [5012, 18008, 963, 1017] }] },
 };
 /* Two versions of the portfolio from one file, picked by the address:
      78276637.xyz/?video  – video atelier: no "ostatní" (its link on home is hidden, its pages can't be opened)
      78276637.xyz/?hry    – herní média atelier: everything (also what the plain address shows)          */
 const VERSIONS = { video: { hide: ["ostatni"] }, hry: { hide: [] } };
 const VERSION = /(^|[?&])video(\b|=|&|$)/.test(location.search) ? "video" : "hry";
+/* Text drawn in the design but left out of the site for now: anything inside these boxes (design units) is hidden. */
+const HIDE_TEXT = {
+  home: [[1515, 8160, 470, 45]],   // the bio under "ondřej starý"
+};
 const MUSIC_VOLUME = 0.6;
 /* How a theme page turns into a work page:
    "blurred" – the blurred preview stays blurred, the text fades out, everything fades to the page colour (new)
@@ -260,7 +265,10 @@ const APPROACH = {
     p.color = sec.dataset.color;
     const st = document.createElement("div");
     st.className = "still blur"; st.id = "still-" + id;
-    const still = p.still || (LAYOUT[id] && LAYOUT[id].still) || "linear-gradient(#111,#111)";
+    const pics = (LAYOUT[id] && LAYOUT[id].pics) || [];
+    const at = p.stillAt === "top" ? pics.slice().sort((a, b) => a[2] - b[2])[0]
+             : p.stillAt ? pics.find(([, x, y, w, h]) => p.stillAt[0] >= x && p.stillAt[0] <= x + w && p.stillAt[1] >= y && p.stillAt[1] <= y + h) : null;
+    const still = p.still || (at && at[0]) || (LAYOUT[id] && LAYOUT[id].still) || "linear-gradient(#111,#111)";
     st.style.backgroundImage = still.includes("gradient") ? still : `url("${still}")`;
     $("stills").appendChild(st);
   }
@@ -299,6 +307,10 @@ const APPROACH = {
   }
 
   HOME_LINKS.forEach((l) => addHot("home", l));
+  for (const scr in HIDE_TEXT) $("text-" + scr).querySelectorAll("path").forEach((p) => {
+    const b = p.getBBox();
+    if (HIDE_TEXT[scr].some(([x, y, w, h]) => b.x >= x && b.y >= y && b.x + b.width <= x + w && b.y + b.height <= y + h)) p.setAttribute("display", "none");
+  });
   for (const t in THEMES) THEMES[t].links.forEach((l) => addHot(t, l));
 
   // ---------- z-order helpers ----------
