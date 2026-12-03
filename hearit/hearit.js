@@ -177,7 +177,7 @@ window.HEARIT = (function () {
 
   // ------------------------------- route + trail -------------------------------
   function restartRoute() {
-    route.leg = 0; route.along = 0; route.dwell = START_STAND; S.manual = false; S.dragging = false;
+    route.leg = 0; route.along = 0; route.dwell = 0;   // the dot sets off straight away S.manual = false; S.dragging = false;
     pos = D.start.pts.slice(); lastPos = pos.slice(); trail = null; trailMode = null; standRing = null;
     if (trailG) trailG.innerHTML = "";
   }

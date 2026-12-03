@@ -161,6 +161,7 @@
 <script src="audio/onboard-navigation-2.peaks.js"></script>
 <script src="audio/onboard-navigation-4.peaks.js"></script>
 <script src="audio/home.peaks.js"></script>
+<script src="audio/nighttime-noise.peaks.js"></script>
 <script>/*HEARIT_DATA*/</script>
 <script>/*HEARIT_JS*/</script>
 <script>
@@ -206,7 +207,7 @@ const PROJECTS = {
   thismight:     { name: "this might be our last time here", still: "radial-gradient(circle at 40% 45%,#f6e7c8,#9aa4b3 70%)" },
   homeproj:      { name: "home", still: "linear-gradient(160deg,#f4f4f2,#cfd3d6)", tracks: [{ src: "audio/home.mp3", peaks: "home", title: "home" }] },
   ricepaper:     { name: "rice paper", videos: [{ id: "L9LhbiWpTZw", box: [4769, 12324, 1206, 675] }] },
-  nighttime:     { name: "night-time noise" },
+  nighttime:     { name: "night-time noise", tracks: [{ src: "audio/nighttime-noise.mp3", peaks: "nighttime-noise", title: "nighttime noise" }] },
   stul:          { name: "stůl na deskové hry" },
   vsesmir:       { name: "všesmír", stillAt: "top" },
   keramika:      { name: "keramická tvorba" },
@@ -278,7 +279,7 @@ const APPROACH = {
   const LINKS = {}; SCREENS.forEach((s) => (LINKS[s] = []));
   // a link left out of this version: its arrow and title are hidden (everything drawn in its row, right of the arrow)
   function hideLinkText(screen, l) {
-    const ax = l.x || 3953, top = l.y - 10, bottom = l.y + 40 + 32 * ((l.lines || 1) - 1);
+    const ax = l.x || 3953, top = l.y - 12, bottom = l.y + 52 + 34 * ((l.lines || 1) - 1);
     $("text-" + screen).querySelectorAll("path").forEach((p) => {
       const b = p.getBBox();
       if (b.x >= ax - 2 && b.y >= top && b.y + b.height <= bottom) p.setAttribute("display", "none");
@@ -303,7 +304,7 @@ const APPROACH = {
       const m = /^M\s*([\d.]+)[ ,]([\d.]+)/.exec(p.getAttribute("d") || "");
       return m && Math.abs(+m[1] - ax) < 1 && Math.abs(+m[2] - (l.y + 11.15)) < 2;
     });
-    LINKS[screen].push({ to: l.to, hot: r, arrow, intent: 0, shown: 0, heading: 0, clicked: false });
+    LINKS[screen].push({ to: l.to, hot: r, arrow, src: l, intent: 0, shown: 0, heading: 0, clicked: false });
   }
 
   HOME_LINKS.forEach((l) => addHot("home", l));
@@ -312,6 +313,56 @@ const APPROACH = {
     if (HIDE_TEXT[scr].some(([x, y, w, h]) => b.x >= x && b.y >= y && b.x + b.width <= x + w && b.y + b.height <= y + h)) p.setAttribute("display", "none");
   });
   for (const t in THEMES) THEMES[t].links.forEach((l) => addHot(t, l));
+
+  // ---------- text size on home and theme screens ----------
+  // These screens fit the whole design into the window (so a wide window is limited by its height), while the
+  // work pages follow the window's width. To give both the same text size, every block of text here (the text
+  // on the left, each link on the right) is enlarged around its own top-left corner by the difference, so
+  // the layout stays where it is and only the letters grow.
+  const TEXT_BLOCKS = {};
+  function textBlocks(screen) {
+    if (TEXT_BLOCKS[screen]) return TEXT_BLOCKS[screen];
+    const text = $("text-" + screen), [fx, fy, fw] = LAYOUT[screen].frame, split = fx + 700;
+    const paths = Array.from(text.querySelectorAll("path")).filter((p) => p.getAttribute("display") !== "none");
+    const boxes = new Map(paths.map((p) => [p, p.getBBox()]));
+    const wrap = (els, ax, ay, parent) => {
+      const g = document.createElementNS(SVGNS, "g");
+      (parent || els[0].parentNode).insertBefore(g, els[0]);
+      els.forEach((e) => g.appendChild(e));
+      return { g, ax, ay };
+    };
+    const blocks = [], used = new Set();
+    for (const l of LINKS[screen]) {
+      const ax = l.src.x || 3953, top = l.src.y - 12, bottom = l.src.y + 52 + 34 * ((l.src.lines || 1) - 1);
+      const row = paths.filter((p) => { const b = boxes.get(p); return !used.has(p) && b.x >= ax - 2 && b.y >= top && b.y + b.height <= bottom; });
+      if (!row.length) continue;
+      row.forEach((p) => used.add(p));
+      const blk = wrap(row, ax, l.src.y); blk.hot = wrap([l.hot], ax, l.src.y); blocks.push(blk);
+    }
+    const left = paths.filter((p) => !used.has(p) && boxes.get(p).x < split);
+    if (left.length) {
+      const x0 = Math.min(...left.map((p) => boxes.get(p).x)), y0 = Math.min(...left.map((p) => boxes.get(p).y));
+      const x1 = Math.max(...left.map((p) => boxes.get(p).x + boxes.get(p).width));
+      const blk = wrap(left, x0, y0); blk.maxK = (split - 8 - x0) / Math.max(1, x1 - x0); blocks.push(blk);   // must stay left of the split
+    }
+    return (TEXT_BLOCKS[screen] = blocks);
+  }
+  function scaleScreenText() {
+    const W = innerWidth, H = innerHeight;
+    for (const screen of SCREENS) {
+      if (screen === "start" || !LAYOUT[screen]) continue;
+      const [, , fw, fh] = LAYOUT[screen].frame;
+      const k = Math.max(1, (W / fw) / Math.min(W / fw, H / fh));
+      for (const b of textBlocks(screen)) {
+        const kk = Math.min(k, b.maxK || k);
+        const t = kk > 1.001 ? `translate(${b.ax} ${b.ay}) scale(${kk.toFixed(4)}) translate(${-b.ax} ${-b.ay})` : "";
+        b.g.setAttribute("transform", t);
+        if (b.hot) b.hot.g.setAttribute("transform", t);
+      }
+    }
+  }
+  scaleScreenText();
+  addEventListener("resize", scaleScreenText);
 
   // ---------- z-order helpers ----------
   let z = 1;
@@ -807,7 +858,7 @@ const APPROACH = {
     if (!L) continue;
     const over = $("p-" + id).querySelector(".over");
     (p.videos || []).forEach((v) => makeVideo(over, v, L.frame));
-    (p.tracks || []).forEach((tr, i) => makePlayer(over, L.players[i], L.frame, tr, i + 1));
+    (p.tracks || []).forEach((tr, i) => L.players[i] && makePlayer(over, L.players[i], L.frame, tr, i + 1));   // (only where the design has a player box)
   }
 
   function stopProjectMedia(sec) {
