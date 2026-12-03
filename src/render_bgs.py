@@ -7,9 +7,9 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the site 
 src = open(sys.argv[1], encoding="utf-8").read()
 start = src.find(">", src.find("<svg")) + 1; dstart = src.find("<defs>")
 body, defs = src[start:dstart], src[dstart:src.rfind("</defs>") + 7]
-SCREENS = {(0, 7748): "start", (1505, 7748): "home", (3011, 1077): "mesto", (3011, 7748): "nostalgie", (3011, 11972): "internet", (3011, 14692): "ostatni"}
+SCREENS = {(0, 7748): "start", (1505, 7748): "home", (3011, 1077): "mesto", (3011, 7748): "nostalgie", (3011, 11972): "internet", (3011, 16037): "ostatni"}
 WORK_ROWS = {0: "scintillation", 1077: "argon", 3179: "onboard", 4597: "hearit", 6644: "vzpominky", 7748: "amalgam", 8852: "homeproj",
-             9956: "thismight", 11973: "ricepaper", 13075: "nighttime", 14693: "stul", 15795: "vsesmir", 16897: "keramika", 17999: "zmenarna"}
+             9956: "thismight", 11973: "ricepaper", 13075: "nighttime", 14177: "chart", 16038: "stul", 17140: "vsesmir", 18242: "keramika", 19344: "zmenarna"}
 PREVIEW_X = 6000   # pictures right of this are work previews
 pats = {m.group(1): m.group(0) for m in re.finditer(r'<pattern id="([^"]+)".*?</pattern>', defs, re.S)}
 imgs = {m.group(1): m.group(0) for m in re.finditer(r'<image id="([^"]+)"[^>]*/>', defs, re.S)}

@@ -25,11 +25,11 @@ body, defs = src[start:dstart], src[dstart:src.rfind("</defs>") + 7]
 
 # frame position in the design -> page id
 SCREENS = {(0, 7748): "start", (1505, 7748): "home", (3011, 1077): "mesto", (3011, 7748): "nostalgie",
-           (3011, 11972): "internet", (3011, 14692): "ostatni"}
+           (3011, 11972): "internet", (3011, 16037): "ostatni"}
 FRAMES = {(4517, 0): "scintillation", (4517, 1077): "argon", (4517, 3179): "onboard", (4517, 4597): "hearit",
           (4518, 6644): "vzpominky", (4517, 7748): "amalgam", (4518, 8852): "homeproj", (4517, 9956): "thismight",
-          (4518, 11973): "ricepaper", (4518, 13075): "nighttime", (4518, 14693): "stul", (4518, 15795): "vsesmir",
-          (4518, 16897): "keramika", (4518, 17999): "zmenarna"}
+          (4518, 11973): "ricepaper", (4518, 13075): "nighttime", (4518, 14177): "chart", (4518, 16038): "stul", (4518, 17140): "vsesmir",
+          (4518, 18242): "keramika", (4518, 19344): "zmenarna"}
 PREVIEW_X = 6000   # pictures right of this are work previews (pre-rendered by render_bgs.py to img/prev-<work>.jpg)
 
 def pos_of(t):
