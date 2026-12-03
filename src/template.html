@@ -78,6 +78,10 @@
 
   /* ---- YouTube videos (click the thumbnail to play) ---- */
   .yt { cursor: pointer; }
+  .yt.thumb { background: #000 center / cover no-repeat; }
+  .yt.thumb:empty::after { content: ""; position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: translate(-35%, -50%);
+                           border-style: solid; border-width: calc(22 * var(--u)) 0 calc(22 * var(--u)) calc(36 * var(--u));
+                           border-color: transparent transparent transparent #fff; filter: drop-shadow(0 0 6px rgba(0,0,0,.5)); }
   /* ---- image descriptions: hidden until the image is hovered, then the image blurs and the text shows ---- */
   .hov .fx, .hov .desc { opacity: 0; transition: opacity .35s ease; pointer-events: none; }
   .hov:hover .fx, .hov:hover .desc, .hov.hover .fx, .hov.hover .desc { opacity: 1; }
@@ -161,6 +165,7 @@
 <script src="audio/onboard-navigation-2.peaks.js"></script>
 <script src="audio/onboard-navigation-4.peaks.js"></script>
 <script src="audio/home.peaks.js"></script>
+<script src="audio/nighttime-noise.peaks.js"></script>
 <script>/*HEARIT_DATA*/</script>
 <script>/*HEARIT_JS*/</script>
 <script>
@@ -185,10 +190,10 @@ const THEMES = {
     links: [{ to: "amalgam", y: 7769, lines: 1 }, { to: "vzpominky", y: 8111, lines: 2 }, { to: "thismight", y: 8394, lines: 3 }, { to: "homeproj", y: 8736, lines: 1 }] },
   internet: { name: "internet",
     music: { type: "file", src: "audio/nighttime-noise.mp3", title: "nighttime noise" },
-    links: [{ to: "nighttime", y: 11993, lines: 2 }, { to: "ricepaper", y: 12335, lines: 1 }, { to: "onboard", y: 12677, lines: 2 }] },
+    links: [{ to: "nighttime", y: 11993, lines: 2 }, { to: "ricepaper", y: 12335, lines: 1 }, { to: "chart", y: 12677, lines: 1 }] },
   /* linked from home only in the herní média version */
   ostatni: { name: "ostatní", music: null,
-    links: [{ to: "stul", y: 14713, lines: 2 }, { to: "vsesmir", y: 15055, lines: 1 }, { to: "keramika", y: 15338, lines: 2 }, { to: "zmenarna", y: 15680, lines: 1 }] },
+    links: [{ to: "stul", y: 16058, lines: 2 }, { to: "vsesmir", y: 16400, lines: 1 }, { to: "keramika", y: 16683, lines: 2 }, { to: "zmenarna", y: 17025, lines: 1 }] },
 };
 /* Projects: videos and audio players. Boxes are [x, y, width, height] in the design's coordinates.
    The still shown blurred behind a link on hover is the work's biggest picture, unless "still" is set,
@@ -206,11 +211,13 @@ const PROJECTS = {
   thismight:     { name: "this might be our last time here", still: "radial-gradient(circle at 40% 45%,#f6e7c8,#9aa4b3 70%)" },
   homeproj:      { name: "home", still: "linear-gradient(160deg,#f4f4f2,#cfd3d6)", tracks: [{ src: "audio/home.mp3", peaks: "home", title: "home" }] },
   ricepaper:     { name: "rice paper", videos: [{ id: "L9LhbiWpTZw", box: [4769, 12324, 1206, 675] }] },
-  nighttime:     { name: "night-time noise" },
+  nighttime:     { name: "night-time noise", tracks: [{ src: "audio/nighttime-noise.mp3", peaks: "nighttime-noise", title: "nighttime noise" }] },
+  chart:         { name: "chart", still: "https://i.ytimg.com/vi/FrwtEORThJg/hqdefault.jpg",
+                   videos: [{ id: "FrwtEORThJg", box: "player", thumb: true }] },   // video in the design's blue box, with YouTube's own thumbnail
   stul:          { name: "stůl na deskové hry" },
   vsesmir:       { name: "všesmír", stillAt: "top" },
   keramika:      { name: "keramická tvorba" },
-  zmenarna:      { name: "změnárna", videos: [{ id: "TOUUFK1zwjI", box: [5012, 18008, 963, 1017] }] },
+  zmenarna:      { name: "změnárna", videos: [{ id: "TOUUFK1zwjI", box: [5012, 19353, 963, 1017] }] },
 };
 /* Two versions of the portfolio from one file, picked by the address:
      78276637.xyz/?video  – video atelier: no "ostatní" (its link on home is hidden, its pages can't be opened)
@@ -278,7 +285,7 @@ const APPROACH = {
   const LINKS = {}; SCREENS.forEach((s) => (LINKS[s] = []));
   // a link left out of this version: its arrow and title are hidden (everything drawn in its row, right of the arrow)
   function hideLinkText(screen, l) {
-    const ax = l.x || 3953, top = l.y - 10, bottom = l.y + 40 + 32 * ((l.lines || 1) - 1);
+    const ax = l.x || 3953, top = l.y - 12, bottom = l.y + 52 + 34 * ((l.lines || 1) - 1);
     $("text-" + screen).querySelectorAll("path").forEach((p) => {
       const b = p.getBBox();
       if (b.x >= ax - 2 && b.y >= top && b.y + b.height <= bottom) p.setAttribute("display", "none");
@@ -303,7 +310,7 @@ const APPROACH = {
       const m = /^M\s*([\d.]+)[ ,]([\d.]+)/.exec(p.getAttribute("d") || "");
       return m && Math.abs(+m[1] - ax) < 1 && Math.abs(+m[2] - (l.y + 11.15)) < 2;
     });
-    LINKS[screen].push({ to: l.to, hot: r, arrow, intent: 0, shown: 0, heading: 0, clicked: false });
+    LINKS[screen].push({ to: l.to, hot: r, arrow, src: l, intent: 0, shown: 0, heading: 0, clicked: false });
   }
 
   HOME_LINKS.forEach((l) => addHot("home", l));
@@ -312,6 +319,56 @@ const APPROACH = {
     if (HIDE_TEXT[scr].some(([x, y, w, h]) => b.x >= x && b.y >= y && b.x + b.width <= x + w && b.y + b.height <= y + h)) p.setAttribute("display", "none");
   });
   for (const t in THEMES) THEMES[t].links.forEach((l) => addHot(t, l));
+
+  // ---------- text size on home and theme screens ----------
+  // These screens fit the whole design into the window (so a wide window is limited by its height), while the
+  // work pages follow the window's width. To give both the same text size, every block of text here (the text
+  // on the left, each link on the right) is enlarged around its own top-left corner by the difference, so
+  // the layout stays where it is and only the letters grow.
+  const TEXT_BLOCKS = {};
+  function textBlocks(screen) {
+    if (TEXT_BLOCKS[screen]) return TEXT_BLOCKS[screen];
+    const text = $("text-" + screen), [fx, fy, fw] = LAYOUT[screen].frame, split = fx + 700;
+    const paths = Array.from(text.querySelectorAll("path")).filter((p) => p.getAttribute("display") !== "none");
+    const boxes = new Map(paths.map((p) => [p, p.getBBox()]));
+    const wrap = (els, ax, ay, parent) => {
+      const g = document.createElementNS(SVGNS, "g");
+      (parent || els[0].parentNode).insertBefore(g, els[0]);
+      els.forEach((e) => g.appendChild(e));
+      return { g, ax, ay };
+    };
+    const blocks = [], used = new Set();
+    for (const l of LINKS[screen]) {
+      const ax = l.src.x || 3953, top = l.src.y - 12, bottom = l.src.y + 52 + 34 * ((l.src.lines || 1) - 1);
+      const row = paths.filter((p) => { const b = boxes.get(p); return !used.has(p) && b.x >= ax - 2 && b.y >= top && b.y + b.height <= bottom; });
+      if (!row.length) continue;
+      row.forEach((p) => used.add(p));
+      const blk = wrap(row, ax, l.src.y); blk.hot = wrap([l.hot], ax, l.src.y); blocks.push(blk);
+    }
+    const left = paths.filter((p) => !used.has(p) && boxes.get(p).x < split);
+    if (left.length) {
+      const x0 = Math.min(...left.map((p) => boxes.get(p).x)), y0 = Math.min(...left.map((p) => boxes.get(p).y));
+      const x1 = Math.max(...left.map((p) => boxes.get(p).x + boxes.get(p).width));
+      const blk = wrap(left, x0, y0); blk.maxK = (split - 8 - x0) / Math.max(1, x1 - x0); blocks.push(blk);   // must stay left of the split
+    }
+    return (TEXT_BLOCKS[screen] = blocks);
+  }
+  function scaleScreenText() {
+    const W = innerWidth, H = innerHeight;
+    for (const screen of SCREENS) {
+      if (screen === "start" || !LAYOUT[screen]) continue;
+      const [, , fw, fh] = LAYOUT[screen].frame;
+      const k = Math.max(1, (W / fw) / Math.min(W / fw, H / fh));
+      for (const b of textBlocks(screen)) {
+        const kk = Math.min(k, b.maxK || k);
+        const t = kk > 1.001 ? `translate(${b.ax} ${b.ay}) scale(${kk.toFixed(4)}) translate(${-b.ax} ${-b.ay})` : "";
+        b.g.setAttribute("transform", t);
+        if (b.hot) b.hot.g.setAttribute("transform", t);
+      }
+    }
+  }
+  scaleScreenText();
+  addEventListener("resize", scaleScreenText);
 
   // ---------- z-order helpers ----------
   let z = 1;
@@ -769,7 +826,8 @@ const APPROACH = {
 
   function makeVideo(over, v, frame) {
     const el = document.createElement("div");
-    el.className = "yt"; el.title = "přehrát video";
+    el.className = "yt" + (v.thumb ? " thumb" : ""); el.title = "přehrát video";
+    if (v.thumb) el.style.backgroundImage = `url("https://i.ytimg.com/vi/${v.id}/hqdefault.jpg")`;   // no picture in the design under it
     boxStyle(el, v.box, frame);
     el.addEventListener("click", () => {
       if (el.firstChild) return;
@@ -806,8 +864,8 @@ const APPROACH = {
     const p = PROJECTS[id], L = LAYOUT[id];
     if (!L) continue;
     const over = $("p-" + id).querySelector(".over");
-    (p.videos || []).forEach((v) => makeVideo(over, v, L.frame));
-    (p.tracks || []).forEach((tr, i) => makePlayer(over, L.players[i], L.frame, tr, i + 1));
+    (p.videos || []).forEach((v) => makeVideo(over, v.box === "player" ? { ...v, box: L.players[0] } : v, L.frame));
+    (p.tracks || []).forEach((tr, i) => L.players[i] && makePlayer(over, L.players[i], L.frame, tr, i + 1));   // (only where the design has a player box)
   }
 
   function stopProjectMedia(sec) {
